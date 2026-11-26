@@ -1,0 +1,536 @@
+// ==UserScript==
+// @name         错题一键收录 · coding-mistakes-notes
+// @namespace    coding-mistakes-notes
+// @version      0.1.0
+// @description  在蓝桥云课题目页按 Alt+S，把当前题收录成 Markdown 模板并提交到你的 GitHub 错题仓库
+// @author       coding-mistakes-notes
+// @match        https://www.lanqiao.cn/problems/*
+// @match        https://lanqiao.cn/problems/*
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_xmlhttpRequest
+// @connect      api.github.com
+// @run-at       document-idle
+// ==/UserScript==
+
+/**
+ * ═══════════════════════════════════════════════════════════════
+ *  这个脚本做什么
+ * ───────────────────────────────────────────────────────────────
+ *  1. 在题目页读取：URL、题号、标题、难度、标签（只读当前页面已渲染的信息）
+ *  2. 用仓库模板生成一份 front matter 已填好的 Markdown
+ *  3. 调用 GitHub Contents API，把文件直接写进你的仓库
+ *
+ *  它不做什么（重要）
+ *  3.1 不读取、不复制题目描述 / 测试用例 / 题解
+ *  3.2 不请求平台任何接口，不批量抓取，不后台运行
+ *  3.3 不上报任何数据，Token 只存在你自己浏览器的脚本存储里
+ * ═══════════════════════════════════════════════════════════════
+ */
+(function () {
+  'use strict';
+
+  // ── 常量 ──────────────────────────────────────────────────────
+  const CFG_KEY = 'cmn_config';
+  const DEFAULT_CFG = {
+    owner: '',                    // GitHub 用户名
+    repo: '',                     // 仓库名，如 coding-mistakes-notes
+    branch: 'main',               // 分支
+    token: '',                    // 细粒度 PAT，只需 Contents 读写
+    dir: 'problems/lanqiao',      // 收录目录
+    direct: false,                // true = 跳过确认直接提交
+  };
+
+  const DIFF_MAP = {
+    '简单': 'easy', '容易': 'easy', '入门': 'easy', '初级': 'easy',
+    '中等': 'medium', '普通': 'medium', '中级': 'medium',
+    '困难': 'hard', '较难': 'hard', '高级': 'hard', '挑战': 'hard',
+  };
+
+  // ── 配置读写 ──────────────────────────────────────────────────
+  const readCfg = () => Object.assign({}, DEFAULT_CFG, GM_getValue(CFG_KEY, {}));
+  const saveCfg = (c) => GM_setValue(CFG_KEY, c);
+  const cfgReady = (c) => Boolean(c.owner && c.repo && c.token);
+
+  // ── 基础工具 ──────────────────────────────────────────────────
+  /** 中文内容必须先转 UTF-8 字节再 base64，否则 GitHub 收到的会是乱码 */
+  function utf8ToBase64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (const b of bytes) bin += String.fromCharCode(b);
+    return btoa(bin);
+  }
+
+  /** 把 GM_xmlhttpRequest 包成 Promise，统一超时与错误 */
+  function http(opts) {
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest(Object.assign({
+        timeout: 20000,
+        onload: resolve,
+        onerror: () => reject(new Error('网络请求失败，检查网络或 Token 权限')),
+        ontimeout: () => reject(new Error('请求超时（20 秒）')),
+      }, opts));
+    });
+  }
+
+  function todayISO(offsetDays) {
+    const d = new Date();
+    d.setDate(d.getDate() + (offsetDays || 0));
+    return d.toISOString().slice(0, 10);
+  }
+
+  /** YAML 双引号字符串里的双引号与反斜杠必须转义，否则 front matter 会解析失败 */
+  function escYaml(s) {
+    return String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  }
+
+  // ── 页面解析（全部为启发式，抓不到就降级，绝不报错中断）────────
+  /**
+   * 难度：两遍扫描。
+   * 蓝桥的徽章长这样「中等 LV8」，文本被拼在一起，所以先找完全相等的，
+   * 再放宽到"包含难度词且总长不超过 10"——用长度限制把题面里的"简单"挡在外面。
+   */
+  const DIFF_RE = /^(简单|容易|入门|初级|中等|普通|中级|困难|较难|高级|挑战)(?:\s*LV\s*\d+)?$/i;
+
+  function pickDifficulty() {
+    const cands = [];
+    document.querySelectorAll('span, div, em, i, b, strong, p').forEach((el) => {
+      if (el.children.length > 0) return;      // 只看叶子节点，避免把整块容器算进来
+      const t = (el.textContent || '').trim();
+      if (t && t.length <= 12) cands.push(t);
+    });
+    for (const t of cands) {
+      const m = t.match(DIFF_RE);              // 整串锚定：「中等」或「中等 LV8」才算
+      if (m) return DIFF_MAP[m[1]];
+    }
+    return 'unknown';
+  }
+
+  /**
+   * 标签：两种来源。
+   * ① 指向 /tag 的链接（部分平台）
+   * ② 纯文本标签栏，形如「标签 分块, 数据结构」（蓝桥就是这种，没有链接）
+   */
+  function pickTags() {
+    const out = new Set();
+
+    document
+      .querySelectorAll('a[href*="/tag"], [class*="tag"] a, [class*="tag-item"], [class*="topic-item"]')
+      .forEach((el) => {
+        const t = (el.textContent || '').trim();
+        if (t && t.length <= 20 && !/[，。、；：]/.test(t)) out.add(t);
+      });
+
+    document.querySelectorAll('span, div, p, li, dt, dd').forEach((el) => {
+      if (out.size >= 6) return;
+      const raw = (el.textContent || '').trim();
+      if (raw.length > 60) return;
+      if (!/^标签[\s:：]/.test(raw)) return;          // 必须形如「标签 xxx」
+
+      const parts = raw
+        .replace(/^标签[\s:：]+/, '')
+        .split(/[、,，\s/|]+/)
+        .map((x) => x.trim())
+        .filter((x) => x && x.length <= 12);
+
+      // 只有一个结果且偏长，说明标签之间没有分隔符被粘在一起了，宁可丢弃也不写脏数据
+      if (parts.length === 1 && parts[0].length >= 5) return;
+      parts.forEach((x) => out.add(x));
+    });
+
+    return [...out].slice(0, 8).map(toTag).filter(Boolean);
+  }
+
+  /** 标签归一化：去空白、去标点，中文原样保留（蓝桥的标签体系是中文） */
+  function toTag(s) {
+    return String(s)
+      .trim()
+      .replace(/\s+/g, '-')
+      .replace(/[^\w\u4e00-\u9fa5-]/g, '')
+      .toLowerCase();
+  }
+
+  function parseProblem() {
+    const link = location.origin + location.pathname;        // 去掉查询参数与锚点
+    const m = location.pathname.match(/\/problems\/(\d+)/);
+    const rawId = m ? m[1] : '';
+    const problemId = rawId ? rawId.padStart(4, '0') : '';
+
+    // 标题清洗：去掉 "xxx - 蓝桥云课" 这类后缀
+    let title = (document.title || '').trim();
+    title = title.split(/\s*[-_|｜]\s*/)[0].trim() || '未命名题目';
+
+    return {
+      platform: 'lanqiao',
+      problemId,
+      title,
+      link,
+      difficulty: pickDifficulty(),
+      tags: pickTags(),
+    };
+  }
+
+  /** 文件名：lanqiao-0001-two-sum.md；中文标题转不出 slug 时只保留题号 */
+  function buildFileName(p) {
+    const idPart = p.problemId || 'unknown';
+    const slug = p.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+    return ['lanqiao', idPart, slug].filter(Boolean).join('-') + '.md';
+  }
+
+  // ── Markdown 生成（结构与 templates/problem-template.md 保持一致）──
+  function buildMarkdown(p) {
+    const tagLine = p.tags.length ? `[${p.tags.join(', ')}]` : '[]';
+    return `---
+platform: lanqiao
+problem_id: "${escYaml(p.problemId)}"
+title: "${escYaml(p.title)}"
+link: "${escYaml(p.link)}"
+difficulty: ${p.difficulty}
+tags: ${tagLine}
+mistake_type: wrong-approach
+mastery: 0
+next_review: ${todayISO(1)}
+review_count: 0
+---
+
+# ${p.problemId} · ${p.title}
+
+> 一句话说清这题要我做什么（自己的话，不含原题数值与示例）。
+
+## 我的错误
+
+- **当时的第一反应**：
+- **崩在哪一步**：
+- **根本原因**：
+
+## 关键洞察
+
+> 一句话洞察：
+
+## 正确思路
+
+1. **观察 / 转化**：
+2. **为什么可行**：
+3. **复杂度**：时间 O( )，空间 O( )
+
+## 代码模板
+
+\`\`\`python
+# 适用场景：
+# 复杂度：时间 O() / 空间 O()
+\`\`\`
+
+## 易错点
+
+- [ ] 
+
+## 变体
+
+| 题号 / 链接 | 变了什么 | 对应调整 |
+|---|---|---|
+|  |  |  |
+
+## 复盘记录
+
+| 日期 | mastery 变化 | 这次发现了什么 |
+|---|---|---|
+| ${todayISO(0)} | — → 0 | 自动收录，待补错因 |
+`;
+  }
+
+  // ── GitHub API ───────────────────────────────────────────────
+  function ghHeaders(cfg) {
+    return {
+      Authorization: `Bearer ${cfg.token}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+    };
+  }
+
+  /** 返回文件是否已存在，避免覆盖你已写好的错因 */
+  async function fileExists(cfg, path) {
+    const r = await http({
+      method: 'GET',
+      url: `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${encodeURI(path)}?ref=${cfg.branch}`,
+      headers: ghHeaders(cfg),
+    });
+    if (r.status === 200) return true;
+    if (r.status === 404) return false;
+    if (r.status === 401) throw new Error('Token 无效或已过期（401）');
+    if (r.status === 403) throw new Error('Token 权限不足（403），需 Contents 读写权限');
+    throw new Error(`查重失败：GitHub 返回 ${r.status}`);
+  }
+
+  async function commitFile(cfg, path, content, message) {
+    const r = await http({
+      method: 'PUT',
+      url: `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${encodeURI(path)}`,
+      headers: Object.assign({ 'Content-Type': 'application/json' }, ghHeaders(cfg)),
+      data: JSON.stringify({ message, content: utf8ToBase64(content), branch: cfg.branch }),
+    });
+    if (r.status >= 200 && r.status < 300) {
+      try { return JSON.parse(r.responseText); } catch (e) { return {}; }
+    }
+    let detail = '';
+    try { detail = JSON.parse(r.responseText).message || ''; } catch (e) { /* 忽略解析失败 */ }
+    throw new Error(`提交失败 ${r.status}${detail ? '：' + detail : ''}`);
+  }
+
+  // ── UI ───────────────────────────────────────────────────────
+  const CSS = `
+    .cmn-btn{position:fixed;right:20px;bottom:88px;z-index:2147483646;display:flex;align-items:center;gap:6px;
+      padding:9px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.18);cursor:pointer;
+      background:#26215C;color:#CECBF6;font:500 13px/1 -apple-system,"Segoe UI","PingFang SC",sans-serif;
+      box-shadow:0 2px 8px rgba(0,0,0,.25)}
+    .cmn-btn:hover{background:#3C3489}
+    .cmn-btn[data-busy="1"]{opacity:.6;pointer-events:none}
+    .cmn-toast{position:fixed;right:20px;bottom:148px;z-index:2147483647;max-width:340px;
+      padding:11px 14px;border-radius:10px;background:#2C2C2A;color:#F1EFE8;border:1px solid rgba(255,255,255,.12);
+      font:400 13px/1.6 -apple-system,"Segoe UI","PingFang SC",sans-serif;white-space:pre-wrap}
+    .cmn-toast[data-kind="ok"]{border-color:#5DCAA5;color:#9FE1CB}
+    .cmn-toast[data-kind="err"]{border-color:#F09595;color:#F7C1C1}
+    .cmn-mask{position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.55);
+      display:flex;align-items:center;justify-content:center;padding:20px}
+    .cmn-panel{width:100%;max-width:460px;max-height:86vh;overflow:auto;background:#1F1F1E;color:#F1EFE8;
+      border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:20px;
+      font:400 13px/1.6 -apple-system,"Segoe UI","PingFang SC",sans-serif}
+    .cmn-panel h3{margin:0 0 4px;font-size:15px;font-weight:500}
+    .cmn-panel p{margin:0 0 14px;font-size:12px;color:#B4B2A9}
+    .cmn-panel label{display:block;margin:12px 0 4px;font-size:12px;color:#D3D1C7}
+    .cmn-panel input[type=text],.cmn-panel input[type=password]{width:100%;box-sizing:border-box;padding:8px 10px;
+      border-radius:8px;border:1px solid rgba(255,255,255,.16);background:#2C2C2A;color:#F1EFE8;
+      font:400 13px/1.4 ui-monospace,Consolas,monospace}
+    .cmn-row{display:flex;gap:10px}
+    .cmn-row>*{flex:1}
+    .cmn-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+    .cmn-actions button{padding:8px 16px;border-radius:8px;border:1px solid rgba(255,255,255,.16);
+      background:#2C2C2A;color:#F1EFE8;cursor:pointer;font:500 13px/1 -apple-system,sans-serif}
+    .cmn-actions button[data-primary]{background:#534AB7;border-color:#7F77DD;color:#EEEDFE}
+    .cmn-chk{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:12px;color:#D3D1C7}
+    .cmn-preview{margin:10px 0 0;padding:10px;border-radius:8px;background:#2C2C2A;color:#B4B2A9;
+      font:400 12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;max-height:150px;overflow:auto}
+  `;
+
+  let toastTimer = null;
+  function toast(msg, kind) {
+    let el = document.querySelector('.cmn-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'cmn-toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.dataset.kind = kind || '';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.remove(), 6000);
+  }
+
+  function openSettings(cfg) {
+    const mask = document.createElement('div');
+    mask.className = 'cmn-mask';
+    mask.innerHTML = `
+      <div class="cmn-panel">
+        <h3>错题一键收录 · 设置</h3>
+        <p>填写你自己的 GitHub 仓库与访问令牌。令牌只保存在本机浏览器，不会上传到任何服务器。</p>
+        <div class="cmn-row">
+          <div><label>GitHub 用户名</label><input id="cmn-owner" type="text" placeholder="your-name"></div>
+          <div><label>仓库名</label><input id="cmn-repo" type="text" placeholder="coding-mistakes-notes"></div>
+        </div>
+        <div class="cmn-row">
+          <div><label>分支</label><input id="cmn-branch" type="text" placeholder="main"></div>
+          <div><label>收录目录</label><input id="cmn-dir" type="text" placeholder="problems/lanqiao"></div>
+        </div>
+        <label>访问令牌（细粒度 PAT，仅需 Contents: Read and write）</label>
+        <input id="cmn-token" type="password" placeholder="github_pat_...">
+        <label class="cmn-chk"><input id="cmn-direct" type="checkbox"> 解析后直接提交，不再弹确认</label>
+        <div class="cmn-actions">
+          <button id="cmn-cancel">取消</button>
+          <button id="cmn-save" data-primary>保存</button>
+        </div>
+      </div>`;
+    document.body.appendChild(mask);
+
+    mask.querySelector('#cmn-owner').value = cfg.owner;
+    mask.querySelector('#cmn-repo').value = cfg.repo;
+    mask.querySelector('#cmn-branch').value = cfg.branch;
+    mask.querySelector('#cmn-dir').value = cfg.dir;
+    mask.querySelector('#cmn-token').value = cfg.token;
+    mask.querySelector('#cmn-direct').checked = cfg.direct;
+
+    const close = () => mask.remove();
+    mask.querySelector('#cmn-cancel').onclick = close;
+    mask.onclick = (e) => { if (e.target === mask) close(); };
+    mask.querySelector('#cmn-save').onclick = () => {
+      const next = {
+        owner: mask.querySelector('#cmn-owner').value.trim(),
+        repo: mask.querySelector('#cmn-repo').value.trim(),
+        branch: mask.querySelector('#cmn-branch').value.trim() || 'main',
+        dir: mask.querySelector('#cmn-dir').value.trim().replace(/^\/+|\/+$/g, '') || 'problems/lanqiao',
+        token: mask.querySelector('#cmn-token').value.trim(),
+        direct: mask.querySelector('#cmn-direct').checked,
+      };
+      if (!next.owner || !next.repo || !next.token) {
+        toast('用户名、仓库名、令牌都不能为空', 'err');
+        return;
+      }
+      saveCfg(next);
+      close();
+      toast('设置已保存，按 Alt+S 试试收录当前题', 'ok');
+    };
+  }
+
+  /** 页面探测：把"脚本到底看到了什么"摊开，方便你反馈、我调规则 */
+  function probe() {
+    const diffHits = [];
+    document.querySelectorAll('span, div, em, i, b, strong, p').forEach((el) => {
+      if (el.children.length > 0) return;
+      const t = (el.textContent || '').trim();
+      if (t.length <= 4 && DIFF_MAP[t]) diffHits.push(t);
+    });
+    const tagEls = document.querySelectorAll(
+      'a[href*="/tag"], [class*="tag"] a, [class*="tag-item"], [class*="topic-item"]'
+    );
+    return {
+      titleRaw: document.title || '(空)',
+      diffHits: [...new Set(diffHits)].slice(0, 5),
+      tagCount: tagEls.length,
+    };
+  }
+
+  /**
+   * 确认卡片。canSubmit=false 时退化成只读预览：
+   * 先让你看清解析对不对，再去配仓库——否则第一次用的人会卡在"必须先填 Token"上。
+   */
+  function confirmBox(p, fileName, canSubmit) {
+    return new Promise((resolve) => {
+      const mask = document.createElement('div');
+      mask.className = 'cmn-mask';
+      const info = probe();
+      mask.innerHTML = `
+        <div class="cmn-panel">
+          <h3>${canSubmit ? '确认收录信息' : '解析结果预览'}</h3>
+          <p>${canSubmit
+            ? '这些是从页面自动解析的，抓错就直接改。'
+            : '还没配置仓库，先给你看解析结果。哪项不对告诉我，我调规则。'}</p>
+          <label>标题</label><input id="cmn-t" type="text"${canSubmit ? '' : ' readonly'}>
+          <label>文件名</label><input id="cmn-f" type="text"${canSubmit ? '' : ' readonly'}>
+          <div class="cmn-preview" id="cmn-p"></div>
+          <div class="cmn-actions">
+            <button id="cmn-no">关闭</button>
+            <button id="cmn-yes" data-primary>${canSubmit ? '提交到仓库' : '去配置'}</button>
+          </div>
+        </div>`;
+      document.body.appendChild(mask);
+
+      const tIn = mask.querySelector('#cmn-t');
+      const fIn = mask.querySelector('#cmn-f');
+      tIn.value = p.title;
+      fIn.value = fileName;
+      mask.querySelector('#cmn-p').textContent = [
+        `题号：${p.problemId || '未识别'}`,
+        `难度：${p.difficulty}${info.diffHits.length ? '（命中词：' + info.diffHits.join('、') + '）' : '（页面上没找到难度词）'}`,
+        `标签：${p.tags.join('、') || '未抓到'}（页面上匹配到 ${info.tagCount} 个候选元素）`,
+        `链接：${p.link}`,
+        `标签页标题原文：${info.titleRaw}`,
+      ].join('\n');
+
+      const done = (v) => { mask.remove(); resolve(v); };
+      mask.querySelector('#cmn-no').onclick = () => done(null);
+      mask.onclick = (e) => { if (e.target === mask) done(null); };
+      mask.querySelector('#cmn-yes').onclick = () => {
+        if (!canSubmit) { done({ needConfig: true }); return; }
+        done({ title: tIn.value.trim() || p.title, fileName: fIn.value.trim() || fileName });
+      };
+    });
+  }
+
+  // ── 主流程 ───────────────────────────────────────────────────
+  async function capture() {
+    const cfg = readCfg();
+    const btn = document.querySelector('.cmn-btn');
+    if (btn) btn.dataset.busy = '1';
+
+    try {
+      const p = parseProblem();
+      if (!p.problemId) {
+        throw new Error('没能从网址里识别题号，确认你打开的是题目页');
+      }
+
+      const ready = cfgReady(cfg);
+      let fileName = buildFileName(p);
+
+      // 未配置时也先给预览，不让"必须先填 Token"挡住解析验证
+      if (!ready || !cfg.direct) {
+        const input = await confirmBox(p, fileName, ready);
+        if (!input) return;                        // 用户关闭
+        if (input.needConfig) { openSettings(cfg); return; }
+        p.title = input.title;
+        fileName = input.fileName;
+        if (!fileName.endsWith('.md')) fileName += '.md';
+      }
+
+      if (!ready) return;
+
+      const path = `${cfg.dir}/${fileName}`;
+
+      if (await fileExists(cfg, path)) {
+        toast(`仓库里已经有这个文件，没有覆盖：\n${path}`, 'err');
+        return;
+      }
+
+      const md = buildMarkdown(p);
+      const res = await commitFile(
+        cfg, path, md,
+        `docs(problems): 收录 lanqiao-${p.problemId} ${p.title}`
+      );
+
+      const url = res && res.content && res.content.html_url;
+      toast(`已收录：${path}` + (url ? `\n${url}` : ''), 'ok');
+    } catch (err) {
+      toast(String(err && err.message ? err.message : err), 'err');
+    } finally {
+      if (btn) btn.dataset.busy = '0';
+    }
+  }
+
+  // ── 注入入口 ─────────────────────────────────────────────────
+  function mount() {
+    if (document.querySelector('.cmn-btn')) return;
+
+    const style = document.createElement('style');
+    style.textContent = CSS;
+    document.head.appendChild(style);
+
+    const btn = document.createElement('button');
+    btn.className = 'cmn-btn';
+    btn.type = 'button';
+    btn.textContent = '收录错题';
+    btn.title = '快捷键 Alt+S';
+    btn.onclick = capture;
+    document.body.appendChild(btn);
+
+    // Alt+S 触发；若光标在输入框里则不拦截，避免影响正常打字
+    window.addEventListener('keydown', (e) => {
+      if (!e.altKey || e.key.toLowerCase() !== 's') return;
+      const tag = (e.target && e.target.tagName) || '';
+      if (/^(INPUT|TEXTAREA)$/.test(tag) || (e.target && e.target.isContentEditable)) return;
+      e.preventDefault();
+      capture();
+    });
+
+    // 首次使用自动弹一次设置
+    if (!cfgReady(readCfg())) {
+      setTimeout(() => openSettings(readCfg()), 800);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mount);
+  } else {
+    mount();
+  }
+})();
