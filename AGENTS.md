@@ -218,6 +218,6 @@ coding-mistakes-notes/
 | 2  | 整理前 10 道错题                | 🔧 进行中（1/10） |
 | 3  | `generate_index.py` 生成索引  | ✅ 已完成 |
 | 4  | GitHub Actions 自动更新索引     | 未开始 |
-| 5  | GitHub Pages 静态站（搜索 + 标签） | 未开始 |
+| 5  | GitHub Pages 静态站（搜索 + 标签） | ✅ 已完成（待开启 Pages） |
 | 6  | 开放社区协作                    | 未开始 |
 | 7  | 推广与复盘                     | 未开始 |
