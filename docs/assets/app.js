@@ -41,10 +41,13 @@
   /* 在 GitHub Pages 上自动推断仓库地址；本地预览时返回空，隐藏复盘链接 */
   function repoBase() {
     var host = location.hostname;
-    if (host.slice(-10) !== 'github.io') return '';
+    if (host.slice(-10) !== '.github.io') return '';   // 注意前面那个点
     var user = host.split('.')[0];
     var repo = location.pathname.split('/').filter(Boolean)[0] || '';
-    return repo ? 'https://github.com/' + user + '/' + repo : '';
+    // 根路径意味着这是 user.github.io 主页仓库，只有用户名、没有仓库名
+    return repo
+      ? 'https://github.com/' + user + '/' + repo
+      : 'https://github.com/' + user;
   }
 
   function make(tag, cls, text) {
