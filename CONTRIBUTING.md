@@ -60,8 +60,8 @@ cp templates/problem-template.md problems/leetcode/leetcode-0001-two-sum.md
 
 # 2. 填 front matter 的 10 个字段（字段含义见 AGENTS.md 3.2 节）
 
-# 3. 写正文，至少写满「我的错误」与「关键洞察」
-#    写不满说明还没想透 —— 那就先别归档，这是本仓库唯一的质量门槛
+# 3. 写正文。错因与洞察是可选补充项：先入库、回头再补，完全允许
+#    但长期留空的记录只是书签，只有写了错因才有复盘价值
 
 # 4. 删掉文件里所有 HTML 注释提示块
 
