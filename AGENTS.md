@@ -89,6 +89,9 @@ coding-mistakes-notes/
 ├── mistakes/                      # 按月聚合的错题清单（复盘入口）
 ├── scripts/
 │   └── generate_index.py          # 扫描 front matter 生成索引（阶段 3）
+├── tools/
+│   ├── quick-capture.user.js      # 浏览器用户脚本：题目页 Alt+S 一键收录
+│   └── README.md                  # 工具安装与 Token 配置说明
 ├── .github/
 │   ├── ISSUE_TEMPLATE/            # Issue 表单：纠错 / 版权投诉 / 新增建议
 │   ├── PULL_REQUEST_TEMPLATE.md   # PR 模板与检查清单
@@ -101,11 +104,13 @@ coding-mistakes-notes/
 | 对象     | 规则                                                     | 示例                                           |
 | ------ | ------------------------------------------------------ | -------------------------------------------- |
 | 单题文件   | `problems/<platform>/<platform>-<4位题号>-<英文短横线slug>.md` | `problems/leetcode/leetcode-0001-two-sum.md` |
+| 单题文件（标题为中文，无法生成 slug 时） | `problems/<platform>/<platform>-<4位题号>.md` | `problems/lanqiao/lanqiao-0123.md` |
 | 模式文件   | `patterns/<模式名>.md`，小写英文 + 连字符                         | `patterns/sliding-window.md`                 |
 | 月度错题清单 | `mistakes/<YYYY-MM>.md`                                | `mistakes/2026-11.md`                        |
 
 - 题号保留前导零补足 4 位：`1` → `0001`。非数字题号（如 `面试题 01.02`）按平台原始编号转小写连字符：`leetcode-ms-01-02-...`。
 - slug 只允许 `[a-z0-9-]`，全小写，不用中文、不用空格、不用下划线。
+- 标题为纯中文（如蓝桥题目）时无法生成有意义的 slug，**允许省略 slug**，仅保留 `lanqiao-0123.md`；不要用拼音硬转，拼音只会制造不可读的噪音。
 - 一篇文件只装一道题。变体写在"变体"小节里，不新开文件。
 
 ### 3.2 front matter 字段（唯一权威定义）
@@ -117,7 +122,7 @@ coding-mistakes-notes/
 | `title`        | string   | 题目正式标题                                 | 仅作检索标识，禁止在此写题面                      |
 | `link`         | string   | 官方题目 URL                               | 必须是官方域名，不加追踪参数                      |
 | `difficulty`   | string   | `easy` / `medium` / `hard` / `unknown` | 平台无分级填 `unknown`                    |
-| `tags`         | string[] | 小写英文标签                                 | 如 `[array, hash-table]`，每个标签可被全仓库复用 |
+| `tags`         | string[] | 小写英文标签；中文标签原样保留                 | 如 `[array, hash-table]` 或 `[动态规划]`；同一仓库内不混用两种写法 |
 | `mistake_type` | string   | 见 3.3 枚举                               | 单选，取最主要的那一次错因                       |
 | `mastery`      | int      | `0` `1` `2` `3`                        | 掌握度，见 3.4                           |
 | `next_review`  | string   | `YYYY-MM-DD`                           | 下次复习日期                              |
@@ -203,6 +208,7 @@ coding-mistakes-notes/
 | -- | ------------------------- | --- |
 | 0  | 初始化规则与骨架                  | ✅ 已完成 |
 | 1  | 版权与贡献规范                   | ✅ 已完成 |
+| 1.5 | 一键收录工具（用户脚本） | 🔧 待实测 |
 | 2  | 整理前 10 道错题                | 未开始 |
 | 3  | `generate_index.py` 生成索引  | 未开始 |
 | 4  | GitHub Actions 自动更新索引     | 未开始 |

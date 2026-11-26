@@ -37,6 +37,7 @@
 ├── patterns/                  # 解题模式总结，按模式聚合多道题
 ├── mistakes/                  # 按月聚合的错题清单，复盘入口
 ├── scripts/generate_index.py  # 扫描 front matter 生成下方索引（阶段 3）
+├── tools/                     # 一键收录工具（浏览器用户脚本 + 说明）
 ├── .github/                   # Issue / PR 模板、Actions（阶段 4）
 └── site/                      # GitHub Pages 静态站（阶段 5）
 ```
