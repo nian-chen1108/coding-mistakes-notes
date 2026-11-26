@@ -16,12 +16,15 @@
 import os
 import re
 import sys
+import json
 import datetime
 
 # ── 常量 ────────────────────────────────────────────────────────────
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROBLEMS_DIR = os.path.join(ROOT, "problems")
 README = os.path.join(ROOT, "README.md")
+DOCS_DIR = os.path.join(ROOT, "docs")
+JSON_OUT = os.path.join(DOCS_DIR, "index.json")
 
 START_MARK = "<!-- INDEX:START -->"
 END_MARK = "<!-- INDEX:END -->"
@@ -101,6 +104,22 @@ def read_record(path):
         return {}, text, ["%s: front matter 没有正确闭合（找不到第二个 ---）" % rel]
 
     return parse_yaml_subset(m.group(1)), text[m.end():], errors
+
+
+
+def has_note(body):
+    """判断正文是否写了实质内容（不只是「待补」和空表格）。"""
+    keep = []
+    for line in body.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or s.startswith("|") or s.startswith(">"):
+            continue
+        if s in ("待补。", "待补", "待补，"):
+            continue
+        if re.match(r"^[-*]\s*$", s):
+            continue
+        keep.append(s)
+    return len(" ".join(keep)) >= 40
 
 
 # ── 校验 ────────────────────────────────────────────────────────────
@@ -193,6 +212,7 @@ def collect():
                 errors.extend(validate(path, meta, body))
             if meta:
                 meta["_path"] = os.path.relpath(path, ROOT).replace("\\", "/")
+                meta["_has_note"] = has_note(body)
                 records.append(meta)
 
     records.sort(key=lambda r: (str(r.get("platform", "")), str(r.get("problem_id", ""))))
@@ -283,6 +303,48 @@ def write_readme(table):
     return True
 
 
+
+def mastery_label(value):
+    """掌握度转成一句人话，页面上比圆点更好读。"""
+    return {"0": "完全不会", "1": "看题解能做", "2": "独立但慢", "3": "能讲清"}.get(str(value), "未知")
+
+
+def write_json(records):
+    """生成 docs/index.json，供 Pages 静态站读取。"""
+    if not os.path.isdir(DOCS_DIR):
+        os.makedirs(DOCS_DIR, exist_ok=True)
+
+    payload = {
+        "generated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "count": len(records),
+        "records": [],
+    }
+    for r in records:
+        tags = r.get("tags") or []
+        payload["records"].append({
+            "platform": str(r.get("platform", "")),
+            "platform_cn": PLATFORM_CN.get(str(r.get("platform", "")), str(r.get("platform", ""))),
+            "problem_id": str(r.get("problem_id", "")),
+            "title": str(r.get("title", "")),
+            "link": str(r.get("link", "")),
+            "difficulty": str(r.get("difficulty", "")),
+            "difficulty_cn": DIFF_CN.get(str(r.get("difficulty", "")), str(r.get("difficulty", ""))),
+            "tags": tags if isinstance(tags, list) else [],
+            "mistake_type": str(r.get("mistake_type", "")),
+            "mastery": int(r.get("mastery") or 0),
+            "next_review": str(r.get("next_review", "")),
+            "review_count": int(r.get("review_count") or 0),
+            "path": str(r.get("_path", "")),
+            "has_note": bool(r.get("_has_note")),
+        })
+
+    with open(JSON_OUT, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    print("[完成] 已生成 docs/index.json（%d 条）" % len(records))
+    return True
+
+
 # ── 入口 ────────────────────────────────────────────────────────────
 def main(argv):
     check_only = "--check" in argv
@@ -309,7 +371,9 @@ def main(argv):
     if check_only:
         return 0
 
-    return 0 if write_readme(table) else 1
+    ok = write_readme(table)
+    write_json(records)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
