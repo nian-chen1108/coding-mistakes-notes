@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>错题复盘 · coding-mistakes-notes</title>
+<meta name="description" content="个人刷题错题复盘库：只记错因与洞察，不抄题目与题解。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="hd">
+  <div class="hd-inner">
+    <h1>错题复盘</h1>
+    <p class="hd-sub">只记错，不抄题。每一条都记着我当时是怎么想歪的。</p>
+    <div class="stats" id="stats"></div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="controls">
+    <input id="q" type="search" class="search" placeholder="搜题号、标题、标签…" autocomplete="off" aria-label="搜索">
+    <div class="filter-row">
+      <span class="filter-label">平台</span>
+      <div class="chips" id="platform-filter" role="group" aria-label="按平台筛选"></div>
+    </div>
+    <div class="filter-row" id="tag-row">
+      <span class="filter-label">标签</span>
+      <div class="chips" id="tag-filter" role="group" aria-label="按标签筛选"></div>
+    </div>
+    <label class="toggle">
+      <input type="checkbox" id="only-due">
+      <span>只看该复习的</span>
+    </label>
+    <label class="toggle">
+      <input type="checkbox" id="only-pending">
+      <span>只看待补错因</span>
+    </label>
+  </section>
+
+  <section id="list" class="list" aria-live="polite"></section>
+
+  <p id="empty" class="empty" hidden>
+    没有匹配的记录。<br>
+    <span class="empty-hint">换个关键词，或者取消筛选试试。</span>
+  </p>
+
+</main>
+
+<footer class="ft">
+  <p>
+    <a href="https://github.com/" id="repo-link">仓库地址</a> ·
+    内容采用 CC BY-NC-SA 4.0，代码采用 MIT ·
+    本站不含任何平台题目原文或题解
+  </p>
+  <p class="ft-dim" id="generated"></p>
+</footer>
+
+<script src="assets/app.js"></script>
+</body>
+</html>

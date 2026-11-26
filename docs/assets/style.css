@@ -1,0 +1,318 @@
+/* 错题复盘 · 静态站样式
+   纯手写，无框架、无 CDN，断网也能正常显示 */
+
+:root {
+  --bg: #16161a;
+  --surface: #1e1e24;
+  --surface-2: #26262e;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #ececf1;
+  --text-2: #a6a6b3;
+  --text-3: #6e6e7d;
+  --accent: #8b83e8;
+  --accent-soft: rgba(139, 131, 232, 0.16);
+  --easy: #4ec9a0;
+  --medium: #d9a441;
+  --hard: #e06c6c;
+  --radius: 12px;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "PingFang SC", monospace;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f7f7f8;
+    --surface: #ffffff;
+    --surface-2: #f0f0f2;
+    --border: rgba(0, 0, 0, 0.09);
+    --border-strong: rgba(0, 0, 0, 0.18);
+    --text: #1c1c22;
+    --text-2: #5a5a68;
+    --text-3: #8e8e9c;
+    --accent: #5b52c9;
+    --accent-soft: rgba(91, 82, 201, 0.1);
+    --easy: #1a8f6b;
+    --medium: #a97612;
+    --hard: #c14545;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+               "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* ── 头部 ───────────────────────────── */
+.hd {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.hd-inner {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 36px 20px 24px;
+}
+
+.hd h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.hd-sub {
+  margin: 8px 0 0;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.stats {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stat {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.stat b {
+  color: var(--text);
+  font-weight: 500;
+  font-family: var(--mono);
+}
+
+.stat.is-due { border-color: rgba(224, 108, 108, 0.4); color: var(--hard); }
+.stat.is-due b { color: var(--hard); }
+
+/* ── 主体 ───────────────────────────── */
+.wrap {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 24px 20px 60px;
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.search {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14.5px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.search:focus { border-color: var(--accent); }
+.search::placeholder { color: var(--text-3); }
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.filter-label {
+  flex-shrink: 0;
+  width: 30px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.chip {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+
+.chip:hover { border-color: var(--border-strong); color: var(--text); }
+
+.chip[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chip .n {
+  margin-left: 5px;
+  font-family: var(--mono);
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggle input { accent-color: var(--accent); cursor: pointer; }
+
+/* ── 列表 ───────────────────────────── */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 15px 17px;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.card:hover { border-color: var(--border-strong); }
+
+.card-top {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.card-id {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+.card-title {
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.card-title:hover { color: var(--accent); }
+
+.badge {
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  border: 1px solid currentColor;
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+
+.badge.easy { color: var(--easy); }
+.badge.medium { color: var(--medium); }
+.badge.hard { color: var(--hard); }
+.badge.unknown { color: var(--text-3); }
+
+.card-meta {
+  margin-top: 9px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.tag {
+  padding: 1.5px 8px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.dots {
+  font-family: var(--mono);
+  letter-spacing: 2px;
+  color: var(--accent);
+}
+
+.due {
+  color: var(--hard);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.due-ok {
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.warn {
+  color: var(--medium);
+  font-size: 12px;
+}
+
+.sep { color: var(--text-3); opacity: 0.5; }
+
+.empty {
+  text-align: center;
+  color: var(--text-2);
+  padding: 48px 0;
+  font-size: 14px;
+}
+
+.empty-hint { color: var(--text-3); font-size: 13px; }
+
+/* ── 页脚 ───────────────────────────── */
+.ft {
+  border-top: 1px solid var(--border);
+  padding: 22px 20px 40px;
+  text-align: center;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.ft p { margin: 6px 0; }
+.ft-dim { color: var(--text-3); font-family: var(--mono); font-size: 11.5px; }
+
+@media (max-width: 520px) {
+  .hd-inner { padding: 26px 16px 18px; }
+  .hd h1 { font-size: 20px; }
+  .wrap { padding: 18px 16px 48px; }
+  .card { padding: 13px 14px; }
+}

@@ -27,7 +27,10 @@
 ├── LICENSE                    # 代码许可（MIT）
 ├── LICENSE-docs               # 文字内容许可（CC BY-NC-SA 4.0）
 ├── CONTRIBUTING.md            # 贡献流程与验收标准
-├── docs/copyright.md          # 版权细则与侵权处理流程
+├── docs/                      # 版权文档 + GitHub Pages 站点（Pages 源设为 /docs）
+│   ├── copyright.md           # 版权细则与侵权处理流程
+│   ├── index.html             # 错题检索页：搜索、标签筛选
+│   ├── index.json             # 站点数据，由脚本生成
 ├── templates/
 │   └── problem-template.md    # 单题模板，新增记录唯一入口
 ├── problems/
@@ -39,7 +42,7 @@
 ├── scripts/generate_index.py  # 扫描 front matter 生成下方索引（阶段 3）
 ├── tools/                     # 一键收录工具（浏览器用户脚本 + 说明）
 ├── .github/                   # Issue / PR 模板、Actions（阶段 4）
-└── site/                      # GitHub Pages 静态站（阶段 5）
+└── （无 site/：Pages 的 branch 部署只支持 / 或 /docs）
 ```
 
 ## 归档一道错题，四步

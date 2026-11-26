@@ -77,8 +77,12 @@ coding-mistakes-notes/
 ├── LICENSE-docs                   # 文档内容许可（CC BY-NC-SA 4.0）
 ├── AGENTS.md                      # 本文件：最高约束
 ├── CONTRIBUTING.md                # 贡献流程与验收标准
-├── docs/
-│   └── copyright.md               # 版权细则与侵权处理流程
+├── docs/                          # 同时是 GitHub Pages 站点根目录（源设为 /docs）
+│   ├── copyright.md               # 版权细则与侵权处理流程
+│   ├── index.html                 # 错题检索页（阶段 5）
+│   ├── index.json                 # 站点数据，由脚本生成，勿手改
+│   ├── .nojekyll                  # 关闭 Jekyll，直接发静态文件
+│   └── assets/                    # 样式与脚本
 ├── templates/
 │   └── problem-template.md        # 单题模板（唯一权威模板）
 ├── problems/
@@ -96,7 +100,7 @@ coding-mistakes-notes/
 │   ├── ISSUE_TEMPLATE/            # Issue 表单：纠错 / 版权投诉 / 新增建议
 │   ├── PULL_REQUEST_TEMPLATE.md   # PR 模板与检查清单
 │   └── workflows/                 # CI：自动更新索引（阶段 4 创建）
-└── site/                          # GitHub Pages 静态站（阶段 5）
+└── (无 site/ 目录：Pages 的 branch 部署只认 / 或 /docs)
 ```
 
 ### 3.1 文件命名
