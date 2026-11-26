@@ -1,0 +1,68 @@
+name: 新增建议
+description: 建议补充某道题的错题记录，或补充某个解题模式
+title: "[新增建议] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这个仓库只记录**记录者本人的错题**，所以"建议我加一道题"的正确姿势是：说明**为什么这道题值得归档**（它属于哪个模式、容易在哪个地方出错），而不是贴题面。
+
+        请注意：**不要粘贴题目描述、样例或测试用例**。题号 + 官方链接足够。
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 建议类型
+      options:
+        - 补充一道错题（problems/）
+        - 补充一个解题模式（patterns/）
+        - 补充某道题的变体
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: problem
+    attributes:
+      label: 题号与平台
+      description: 形如 leetcode 0042 / lanqiao 0123。不确定题号可只写平台 + 关键词
+      placeholder: leetcode 0042
+    validations:
+      required: true
+
+  - type: input
+    id: link
+    attributes:
+      label: 官方链接
+      description: 必须是平台官方域名，不带追踪参数
+      placeholder: https://leetcode.cn/problems/……
+    validations:
+      required: true
+
+  - type: input
+    id: pattern
+    attributes:
+      label: 所属模式 / 考点
+      description: 这道题对应哪个可复用模式，或考察哪个数据结构/技巧
+      placeholder: 单调栈 —— 下一个更大元素类
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: 为什么值得归档
+      description: 说清"这题最容易在哪栽"，不用讲怎么做出来
+      placeholder: 容易漏掉相等元素的处理，套模板时右界写成 >= 就会死循环……
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 本 Issue 不含题目原文、样例、测试用例或他人题解内容
+          required: true
+        - label: 我已理解"记录错因"由仓库主理人本人完成，本 Issue 只是选题建议
+          required: true

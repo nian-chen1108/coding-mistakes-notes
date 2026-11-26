@@ -1,0 +1,43 @@
+# 文字内容许可 / Documentation License
+
+本仓库中**除代码以外**的全部文字内容，采用
+**Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International**
+（知识共享 署名-非商业性使用-相同方式共享 4.0 国际，SPDX: `CC-BY-NC-SA-4.0`）许可。
+
+## 适用范围
+
+| 适用（本许可） | 不适用（见 LICENSE，MIT） |
+|---|---|
+| `problems/` 错题记录 | `scripts/` 脚本 |
+| `patterns/` 模式总结 | `site/` 站点源码 |
+| `mistakes/` 月度错题清单 | `.github/workflows/` CI 配置 |
+| `docs/` 版权与流程文档 | 任何明确标注为代码的文件 |
+| `templates/` 模板 | |
+| `README.md`、`AGENTS.md`、`CONTRIBUTING.md` 等说明文字 | |
+
+## 你被许可的权利
+
+- **共享**：以任何媒介或格式复制、再分发本仓库的文字内容。
+- **演绎**：修改、转换、以本内容为基础再创作。
+
+## 你需要遵守的条件
+
+1. **署名（BY）**：须注明来源为本仓库、附上本许可链接，并说明是否作过修改。不得暗示原作者为你背书。
+2. **非商业性使用（NC）**：不得将本内容用于商业目的。**特别注意**：不得整体或实质性地搬运本仓库内容用于付费课程、付费专栏、培训机构教材、带广告或付费墙的站点。
+3. **相同方式共享（SA）**：若你修改或基于本内容再创作，你的贡献必须以同一许可分发。
+
+## 官方文本
+
+本文件仅为**许可声明与适用范围说明**，不构成许可条款的完整文本。
+
+- 许可全文（法律文本，具最终效力）：
+  https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
+- 中文摘要（便于理解，不具法律效力）：
+  https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans
+
+如本文件表述与官方 legalcode 存在任何不一致，以官方 legalcode 为准。
+
+## 第三方内容
+
+本仓库不含任何平台题目原文、测试用例或官方题解内容。文中出现的题号、题目名称与链接仅用于定位，
+相关版权归原平台（如 LeetCode、蓝桥云课等）所有，不受本许可约束，亦不因本仓库的许可而被授权使用。

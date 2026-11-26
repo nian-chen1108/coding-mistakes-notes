@@ -1,0 +1,65 @@
+name: 内容纠错
+description: 报告错别字、失效链接、字段错误、渲染问题或分析逻辑漏洞
+title: "[纠错] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢纠错。请注意：
+        - 本仓库记录的是**个人错因复盘**，不是题解。「我的错误」「关键洞察」两节属于记录者的判断，除错别字外不接受他人改写。
+        - 讨论时不要粘贴题目原文、样例或测试用例，只需给出文件路径与必要说明。
+
+  - type: input
+    id: location
+    attributes:
+      label: 涉及文件路径
+      description: 精确到文件，最好附小节名
+      placeholder: problems/leetcode/leetcode-0001-two-sum.md（「易错点」小节）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 问题类型
+      options:
+        - 链接失效或指向非官方域名
+        - 错别字 / 标点 / 语句不通
+        - front matter 字段错误（取值越界、日期格式、YAML 语法）
+        - Markdown 渲染问题（表格错行、标题跳级、代码块未标语言）
+        - 分析逻辑有漏洞 / 结论可疑
+        - 涉嫌包含题目原文或他人题解
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: detail
+    attributes:
+      label: 具体说明
+      description: 现在是什么样、应该是什样、依据是什么
+      placeholder: |
+        现状：
+        期望：
+        依据（可选，如官方文档、复杂度推导）：
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现或反例（如涉及代码/算法判断）
+      description: 给出一个能说明问题的输入形态或推导步骤，不要粘贴平台样例
+      placeholder: 当输入为"全部元素相同"时，模板中的右界判断会……
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已阅读 CONTRIBUTING.md 与 AGENTS.md 第 2 节
+          required: true
+        - label: 本 Issue 不含题目原文、测试用例或他人题解内容
+          required: true
