@@ -95,7 +95,7 @@ coding-mistakes-notes/
 ├── .github/
 │   ├── ISSUE_TEMPLATE/            # Issue 表单：纠错 / 版权投诉 / 新增建议
 │   ├── PULL_REQUEST_TEMPLATE.md   # PR 模板与检查清单
-│   └── workflows/                 # CI：自动更新索引（阶段 4）
+│   └── workflows/                 # CI：自动更新索引（阶段 4 创建）
 └── site/                          # GitHub Pages 静态站（阶段 5）
 ```
 
