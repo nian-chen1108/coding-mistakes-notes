@@ -45,13 +45,38 @@
 └── （无 site/：Pages 的 branch 部署只支持 / 或 /docs）
 ```
 
-## 归档一道错题，四步
+## 新增一道错题
 
-1. **复制模板**：把 `templates/problem-template.md` 复制到对应平台目录，并按约定命名。
+### 方式一：一键收录（推荐，目前只支持蓝桥云课）
+
+1. 打开题目页，按 `Alt+S`（或点右下角「收录错题」）
+2. 确认框里核对题号、标题、难度、标签，点「提交到仓库」
+3. 文件直接出现在 `problems/lanqiao/` 下，本地不用做任何事
+
+安装与 Token 配置见 [`tools/README.md`](tools/README.md)。**错因可以先空着**，之后随时补。
+
+### 方式二：手工归档
+
+1. **复制模板**：把 `templates/problem-template.md` 复制到对应平台目录，按约定命名。
    例：LeetCode 第 1 题 → `problems/leetcode/leetcode-0001-two-sum.md`
-2. **填 front matter**：题号、官方链接、标签、错因分类、掌握度。字段定义见 `AGENTS.md` 第 3.2 节。
-3. **写正文**：至少写满「我的错误」和「关键洞察」两节。写不满说明这题还没想透，先别归档。
-4. **登记复习**：按 `mastery` 设定 `next_review`，到期回来复盘，改掌握度并 `review_count + 1`。
+2. **填 front matter**：题号、官方链接、标签、错因分类、掌握度。字段定义见 `AGENTS.md` 3.2 节。
+3. **写正文**：错因与洞察是**可选补充项**，留空时写「待补」即可，不算未完成。
+4. **登记复习**：按 `mastery` 设定 `next_review`，到期回来复盘。
+
+### 收录之后：更新索引（不能省）
+
+本仓库**没有配置 GitHub Actions**，所以新增或修改错题后，索引表与 Pages 页面**不会自动更新**，需要在本地补一步：
+
+```bash
+git pull                              # 如果文件是网页或脚本提交的
+python scripts/generate_index.py      # 重算 README 索引 + docs/index.json
+git add -A && git commit -m "docs(problems): 收录 xxx"
+git push
+```
+
+推送后 Pages 会自动重新部署，首页就能搜到新题。
+
+只想检查字段有没有写错、不改文件，用 `python scripts/generate_index.py --check`。
 
 命名规则、枚举取值、提交信息格式，全部在 `AGENTS.md` 里，不再重复。
 
@@ -79,7 +104,7 @@
 ## 错题索引
 
 <!-- INDEX:START -->
-> 共 **1** 篇 · 待补错因 1 篇（截至 2026-11-26）
+> 共 **1** 篇 · 待复习 **1** 篇 · 待补错因 1 篇（截至 2026-11-27）
 
 | 题号 | 标题 | 平台 | 难度 | 标签 | 掌握 | 下次复习 |
 | --- | --- | --- | --- | --- | --- | --- |
