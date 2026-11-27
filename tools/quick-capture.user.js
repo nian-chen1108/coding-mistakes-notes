@@ -41,6 +41,9 @@
     direct: false,                // true = 跳过确认直接提交
   };
 
+  const DIFF_OPTS = [['easy', '简单'], ['medium', '中等'], ['hard', '困难'], ['unknown', '未知']];
+  const LAST_DIFF_KEY = 'cmn_last_difficulty';
+
   const DIFF_MAP = {
     '简单': 'easy', '容易': 'easy', '入门': 'easy', '初级': 'easy',
     '中等': 'medium', '普通': 'medium', '中级': 'medium',
@@ -356,6 +359,11 @@ review_count: 0
       background:#2C2C2A;color:#F1EFE8;cursor:pointer;font:500 13px/1 -apple-system,sans-serif}
     .cmn-actions button[data-primary]{background:#534AB7;border-color:#7F77DD;color:#EEEDFE}
     .cmn-chk{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:12px;color:#D3D1C7}
+    .cmn-diffs{display:flex;gap:8px;margin-top:6px}
+    .cmn-diffs button{flex:1;padding:7px 0;border-radius:8px;border:1px solid rgba(255,255,255,.16);
+      background:#2C2C2A;color:#D3D1C7;cursor:pointer;font:500 12.5px/1 -apple-system,sans-serif}
+    .cmn-diffs button[aria-pressed="true"]{background:#3C3489;border-color:#AFA9EC;color:#CECBF6}
+    .cmn-hint{margin:6px 0 0;font-size:11.5px;color:#888780}
     .cmn-preview{margin:10px 0 0;padding:10px;border-radius:8px;background:#2C2C2A;color:#B4B2A9;
       font:400 12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;max-height:150px;overflow:auto}
   `;
@@ -449,12 +457,19 @@ review_count: 0
   /**
    * 确认卡片。canSubmit=false 时退化成只读预览：
    * 先让你看清解析对不对，再去配仓库——否则第一次用的人会卡在"必须先填 Token"上。
+   *
+   * 难度是手选项：蓝桥 learning 页不渲染难度徽章，页面文本里根本搜不到「中等」，
+   * 从 DOM 抓不到就由人选一次，选完记住，下次默认沿用。
    */
   function confirmBox(p, fileName, canSubmit) {
     return new Promise((resolve) => {
       const mask = document.createElement('div');
       mask.className = 'cmn-mask';
       const info = probe();
+      let picked = p.difficulty && p.difficulty !== 'unknown'
+        ? p.difficulty
+        : GM_getValue(LAST_DIFF_KEY, 'unknown');
+
       mask.innerHTML = `
         <div class="cmn-panel">
           <h3>${canSubmit ? '确认收录信息' : '解析结果预览'}</h3>
@@ -463,6 +478,9 @@ review_count: 0
             : '还没配置仓库，先给你看解析结果。哪项不对告诉我，我调规则。'}</p>
           <label>标题</label><input id="cmn-t" type="text"${canSubmit ? '' : ' readonly'}>
           <label>文件名</label><input id="cmn-f" type="text"${canSubmit ? '' : ' readonly'}>
+          <label>难度</label>
+          <div class="cmn-diffs" id="cmn-d"></div>
+          <p class="cmn-hint" id="cmn-dh"></p>
           <div class="cmn-preview" id="cmn-p"></div>
           <div class="cmn-actions">
             <button id="cmn-no">关闭</button>
@@ -473,11 +491,32 @@ review_count: 0
 
       const tIn = mask.querySelector('#cmn-t');
       const fIn = mask.querySelector('#cmn-f');
+      const dBox = mask.querySelector('#cmn-d');
       tIn.value = p.title;
       fIn.value = fileName;
+
+      DIFF_OPTS.forEach(([val, cn]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = cn;
+        b.dataset.val = val;
+        b.setAttribute('aria-pressed', picked === val ? 'true' : 'false');
+        b.onclick = () => {
+          picked = val;
+          Array.prototype.forEach.call(dBox.children, (x) => {
+            x.setAttribute('aria-pressed', x.dataset.val === val ? 'true' : 'false');
+          });
+        };
+        dBox.appendChild(b);
+      });
+
+      mask.querySelector('#cmn-dh').textContent = p.difficulty === 'unknown'
+        ? '页面没有渲染难度（learning 页抓不到），按你的选择记录'
+        : '已从页面解析：' + p.difficulty;
+
       mask.querySelector('#cmn-p').textContent = [
         `题号：${p.problemId || '未识别'}`,
-        `难度：${p.difficulty}${info.diffHits.length ? '（命中词：' + info.diffHits.join('、') + '）' : '（页面上没找到难度词）'}`,
+        `难度：${p.difficulty}${info.diffHits.length ? '（命中词：' + info.diffHits.join('、') + '）' : '（页面未渲染难度）'}`,
         `标签：${p.tags.join('、') || '未抓到'}（页面上匹配到 ${info.tagCount} 个候选元素）`,
         `链接：${p.link}`,
         `标签页标题原文：${info.titleRaw}`,
@@ -488,7 +527,12 @@ review_count: 0
       mask.onclick = (e) => { if (e.target === mask) done(null); };
       mask.querySelector('#cmn-yes').onclick = () => {
         if (!canSubmit) { done({ needConfig: true }); return; }
-        done({ title: tIn.value.trim() || p.title, fileName: fIn.value.trim() || fileName });
+        GM_setValue(LAST_DIFF_KEY, picked);
+        done({
+          title: tIn.value.trim() || p.title,
+          fileName: fIn.value.trim() || fileName,
+          difficulty: picked,
+        });
       };
     });
   }
@@ -508,6 +552,11 @@ review_count: 0
       const ready = cfgReady(cfg);
       let fileName = buildFileName(p);
 
+      // 直连模式不弹框，难度沿用上次选择（learning 页抓不到，默认 unknown）
+      if (cfg.direct && p.difficulty === 'unknown') {
+        p.difficulty = GM_getValue(LAST_DIFF_KEY, 'unknown');
+      }
+
       // 未配置时也先给预览，不让"必须先填 Token"挡住解析验证
       if (!ready || !cfg.direct) {
         const input = await confirmBox(p, fileName, ready);
@@ -515,6 +564,7 @@ review_count: 0
         if (input.needConfig) { openSettings(cfg); return; }
         p.title = input.title;
         fileName = input.fileName;
+        if (input.difficulty) p.difficulty = input.difficulty;
         if (!fileName.endsWith('.md')) fileName += '.md';
       }
 
