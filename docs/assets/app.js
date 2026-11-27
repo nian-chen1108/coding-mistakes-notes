@@ -11,7 +11,8 @@
     platform: '',
     tag: '',
     onlyDue: false,
-    onlyPending: false
+    onlyPending: false,
+    selected: new Set()
   };
 
   var $ = function (id) { return document.getElementById(id); };
@@ -152,12 +153,12 @@
     });
   }
 
-  /* ── 删除 ───────────────────────────── */
+  /* ── 删除：密码保管库 + 批量 ─────────── */
 
-  /* Token 只放 sessionStorage：关掉标签页即失效。
-     绝不放 localStorage 或写死在代码里——Pages 是公开的，
-     任何人都能拿到前端的 token，那等于把删除权交给全网。 */
-  var TOKEN_KEY = 'cmn_pat';
+  /* 本机只存密文 { v, salt, iv, ct }；明文 token 只活在内存变量里，刷新即清空。
+     绝不明文落盘 —— Pages 是公开站点，localStorage 里的明文等于公开。 */
+  var VAULT_KEY = 'cmn_vault';
+  var unlocked = '';
 
   function apiBase() {
     var base = repoBase();
@@ -165,81 +166,234 @@
     return m ? 'https://api.github.com/repos/' + m[1] + '/' + m[2] : '';
   }
 
-  function askToken() {
-    var t = window.prompt(
-      '删除需要 GitHub Token（权限：Contents 读写）。\n' +
-      '它只保存在当前标签页，关掉即清除，不会上传到任何地方。\n\n' +
-      '不想在这里输入？取消后可以去 GitHub 网页删除。'
-    );
-    return t ? t.trim() : '';
+  /* base64 <-> Uint8Array，用于存取密文 */
+  function b64(buf) {
+    var bytes = new Uint8Array(buf), str = '';
+    for (var i = 0; i < bytes.length; i++) str += String.fromCharCode(bytes[i]);
+    return btoa(str);
+  }
+  function unb64(text) {
+    var bin = atob(text), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  /* PBKDF2 迭代 31 万次把密码派生为 AES-GCM 密钥，拉高离线暴力破解成本 */
+  function deriveKey(password, salt) {
+    var enc = new TextEncoder();
+    return crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey'])
+      .then(function (baseKey) {
+        return crypto.subtle.deriveKey(
+          { name: 'PBKDF2', salt: salt, iterations: 310000, hash: 'SHA-256' },
+          baseKey,
+          { name: 'AES-GCM', length: 256 },
+          false,
+          ['encrypt', 'decrypt']
+        );
+      });
+  }
+
+  function sealToken(token, password) {
+    var salt = crypto.getRandomValues(new Uint8Array(16));
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    return deriveKey(password, salt).then(function (key) {
+      return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key,
+        new TextEncoder().encode(token));
+    }).then(function (ct) {
+      return { v: 1, salt: b64(salt), iv: b64(iv), ct: b64(ct) };
+    });
+  }
+
+  /* 密码错时 AES-GCM 的解密会直接失败，不是字符串比对 —— 无法绕过 */
+  function openVault(vault, password) {
+    return deriveKey(password, unb64(vault.salt)).then(function (key) {
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(vault.iv) }, key, unb64(vault.ct));
+    }).then(function (pt) {
+      return new TextDecoder().decode(pt);
+    });
+  }
+
+  function loadVault() {
+    try { return JSON.parse(localStorage.getItem(VAULT_KEY) || 'null'); }
+    catch (e) { return null; }
+  }
+  function saveVault(v) { localStorage.setItem(VAULT_KEY, JSON.stringify(v)); }
+
+  /* 密码对话框：setup = 首次填 token 并设密码，unlock = 只输密码 */
+  function vaultDialog(mode) {
+    return new Promise(function (resolve) {
+      var isSetup = mode === 'setup';
+      var mask = document.createElement('div');
+      mask.className = 'modal-mask';
+      mask.innerHTML =
+        '<div class="modal">' +
+          '<h3>' + (isSetup ? '首次设置删除密码' : '输入密码') + '</h3>' +
+          '<p>' + (isSetup
+            ? '密码只用于在本机加密保存 Token，不上传。忘记密码只能清空后重新设置。'
+            : '解锁后才能删除。密码只在本机校验。') + '</p>' +
+          (isSetup
+            ? '<label>GitHub Token（需要 Contents 读写）</label>' +
+              '<input id="v-token" type="password" placeholder="github_pat_..." autocomplete="off">'
+            : '') +
+          '<label>密码</label>' +
+          '<input id="v-pass" type="password" placeholder="至少 6 位" autocomplete="off">' +
+          (isSetup ? '<label>再输一次</label><input id="v-pass2" type="password" autocomplete="off">' : '') +
+          '<p class="modal-err" id="v-err"></p>' +
+          '<div class="modal-actions">' +
+            '<button type="button" id="v-cancel">取消</button>' +
+            '<button type="button" id="v-ok" class="primary">' +
+              (isSetup ? '设置并解锁' : '解锁') + '</button>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(mask);
+
+      var err = mask.querySelector('#v-err');
+      function close(val) { mask.remove(); resolve(val); }
+
+      mask.querySelector('#v-cancel').onclick = function () { close(false); };
+      mask.onclick = function (e) { if (e.target === mask) close(false); };
+
+      mask.querySelector('#v-ok').onclick = function () {
+        err.textContent = '';
+        var pass = mask.querySelector('#v-pass').value;
+        if (pass.length < 6) { err.textContent = '密码至少 6 位'; return; }
+
+        if (isSetup) {
+          var token = mask.querySelector('#v-token').value.trim();
+          var pass2 = mask.querySelector('#v-pass2').value;
+          if (!token) { err.textContent = 'Token 不能为空'; return; }
+          if (pass !== pass2) { err.textContent = '两次输入的密码不一致'; return; }
+          sealToken(token, pass).then(function (vault) {
+            saveVault(vault);
+            unlocked = token;
+            close(true);
+          }).catch(function (e) { err.textContent = '设置失败：' + e.message; });
+        } else {
+          var v = loadVault();
+          if (!v) { err.textContent = '本机没有保存过密码'; return; }
+          openVault(v, pass).then(function (token) {
+            unlocked = token;
+            close(true);
+          }).catch(function () { err.textContent = '密码错误'; });
+        }
+      };
+    });
+  }
+
+  /* force=true 用于批量删除：必须重新验证，不沿用已解锁状态 */
+  function ensureUnlocked(force) {
+    if (force) unlocked = '';
+    if (unlocked) return Promise.resolve(unlocked);
+    return vaultDialog(loadVault() ? 'unlock' : 'setup').then(function (ok) {
+      return ok ? unlocked : '';
+    });
   }
 
   function dropRecord(path) {
     state.all = state.all.filter(function (r) { return r.path !== path; });
+    state.selected.delete(path);
     renderStats();
     renderPlatforms();
     renderTags();
     renderList();
   }
 
-  function deleteProblem(rec) {
-    var api = apiBase();
-    if (!api) {
-      window.alert('本地预览模式下不支持删除，请在线上页面操作。');
-      return;
-    }
-
-    var token = sessionStorage.getItem(TOKEN_KEY) || '';
-    if (!token) {
-      token = askToken();
-      if (!token) return;
-      sessionStorage.setItem(TOKEN_KEY, token);
-    }
-
-    if (!window.confirm('确定删除「' + rec.problem_id + ' ' + rec.title + '」？\n\n' +
-      '删除后索引约 1 分钟内更新；文件历史在 GitHub 上仍可找回。')) return;
-
-    var path = rec.path.split('/').map(encodeURIComponent).join('/');
-    var url = api + '/contents/' + path;
+  /* 单个文件：先取 sha 再 DELETE，GitHub Contents API 的固定两步 */
+  function deleteOne(api, token, rec) {
+    var segs = rec.path.split('/').map(encodeURIComponent).join('/');
+    var url = api + '/contents/' + segs;
     var headers = {
-      'Authorization': 'Bearer ' + token,
-      'Accept': 'application/vnd.github+json'
+      Authorization: 'Bearer ' + token,
+      Accept: 'application/vnd.github+json'
     };
 
-    fetch(url + '?ref=main', { headers: headers })
-      .then(function (r) {
-        return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; });
-      })
-      .then(function (res) {
-        if (!res.ok) {
-          throw new Error(res.status === 401 ? 'Token 无效或已过期（401）'
-            : res.status === 403 ? 'Token 权限不足（403）'
-            : (res.data && res.data.message) || ('HTTP ' + res.status));
-        }
-        return fetch(url, {
-          method: 'DELETE',
-          headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
-          body: JSON.stringify({
-            message: 'docs(problems): 删除 ' + rec.problem_id + ' ' + rec.title,
-            sha: res.data.sha,
-            branch: 'main'
-          })
+    return fetch(url + '?ref=main', { headers: headers }).then(function (r) {
+      if (!r.ok) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          throw new Error(r.status === 401 ? 'Token 无效或已过期'
+            : r.status === 403 ? 'Token 权限不足'
+            : (d && d.message) || ('HTTP ' + r.status));
         });
-      })
-      .then(function (r) {
-        if (!r.ok) {
-          return r.json().then(function (d) {
-            throw new Error((d && d.message) || ('HTTP ' + r.status));
-          });
-        }
-        dropRecord(rec.path);
-        window.alert('已删除。索引会在 1 分钟内自动更新，刷新页面即可看到。');
-      })
-      .catch(function (err) {
-        var msg = String(err && err.message ? err.message : err);
-        if (msg.indexOf('401') !== -1) sessionStorage.removeItem(TOKEN_KEY);
-        window.alert('删除失败：' + msg);
+      }
+      return r.json();
+    }).then(function (info) {
+      return fetch(url, {
+        method: 'DELETE',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+        body: JSON.stringify({
+          message: 'docs(problems): 删除 ' + rec.problem_id + ' ' + rec.title,
+          sha: info.sha,
+          branch: 'main'
+        })
       });
+    }).then(function (r) {
+      if (!r.ok) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          throw new Error((d && d.message) || ('HTTP ' + r.status));
+        });
+      }
+    });
+  }
+
+  function deleteProblem(rec) {
+    var api = apiBase();
+    if (!api) { window.alert('本地预览不支持删除，请在线上页面操作。'); return; }
+
+    ensureUnlocked(false).then(function (token) {
+      if (!token) return;
+      if (!window.confirm('确定删除「' + rec.problem_id + ' ' + rec.title + '」？\n\n' +
+        '删除后索引约 1 分钟内更新；文件历史在 GitHub 仍可找回。')) return;
+      return deleteOne(api, token, rec).then(function () {
+        dropRecord(rec.path);
+        updateBulk();
+        window.alert('已删除。索引约 1 分钟内自动更新。');
+      });
+    }).catch(function (e) {
+      window.alert('删除失败：' + (e && e.message ? e.message : e));
+    });
+  }
+
+  function deleteSelected() {
+    var api = apiBase();
+    if (!api) return;
+    var recs = state.all.filter(function (r) { return state.selected.has(r.path); });
+    if (!recs.length) return;
+
+    ensureUnlocked(true).then(function (token) {
+      if (!token) return;
+      if (!window.confirm('将删除 ' + recs.length + ' 个文件，无法撤销。\n\n确定继续？')) return;
+
+      var ok = 0, fail = [];
+      return recs.reduce(function (chain, rec) {
+        return chain.then(function () {
+          return deleteOne(api, token, rec).then(function () {
+            dropRecord(rec.path);
+            ok++;
+          }).catch(function (e) {
+            fail.push(rec.problem_id + '：' + (e && e.message ? e.message : e));
+          }).then(function () {
+            /* 串行 + 间隔 150ms，避免触发 GitHub 的次级速率限制 */
+            return new Promise(function (r) { setTimeout(r, 150); });
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        updateBulk();
+        renderList();
+        window.alert('删除完成：成功 ' + ok + ' 个' +
+          (fail.length ? '，失败 ' + fail.length + ' 个\n\n' + fail.join('\n') : '') +
+          '\n\n索引约 1 分钟内自动更新。');
+      });
+    }).catch(function (e) {
+      window.alert('批量删除中断：' + (e && e.message ? e.message : e));
+    });
+  }
+
+  function updateBulk() {
+    var bar = $('bulk');
+    if (!bar) return;
+    var n = state.selected.size;
+    bar.hidden = n === 0;
+    $('bulk-count').textContent = '已选 ' + n + ' 项';
   }
 
   /* ── 渲染：卡片列表 ─────────────────── */
@@ -272,6 +426,19 @@
     var wrap = make('article', 'card');
 
     var top = make('div', 'card-top');
+
+    var pick = make('input');
+    pick.type = 'checkbox';
+    pick.className = 'pick';
+    pick.checked = state.selected.has(r.path);
+    pick.title = '选中后可批量删除';
+    pick.onchange = function () {
+      if (pick.checked) state.selected.add(r.path);
+      else state.selected.delete(r.path);
+      updateBulk();
+    };
+    top.appendChild(pick);
+
     top.appendChild(make('span', 'card-id', r.problem_id));
 
     var title = make('a', 'card-title', r.title);
@@ -339,6 +506,7 @@
     rows.forEach(function (r) { box.appendChild(card(r)); });
 
     $('empty').hidden = rows.length > 0;
+    updateBulk();
   }
 
   /* ── 启动 ───────────────────────────── */
@@ -356,6 +524,16 @@
       state.onlyPending = e.target.checked;
       renderList();
     });
+
+    $('bulk-all').onclick = function () {
+      matched().forEach(function (r) { state.selected.add(r.path); });
+      renderList();
+    };
+    $('bulk-clear').onclick = function () {
+      state.selected.clear();
+      renderList();
+    };
+    $('bulk-del').onclick = deleteSelected;
   }
 
   function boot(data) {
