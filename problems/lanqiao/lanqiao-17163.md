@@ -5,7 +5,7 @@ title: "组合数"
 link: "https://www.lanqiao.cn/problems/17163/learning/"
 difficulty: hard
 tags: []
-mistake_type: wrong-approach
+mistake_type: pending
 mastery: 0
 next_review: 2026-11-28
 review_count: 0

@@ -276,7 +276,7 @@ title: "${escYaml(p.title)}"
 link: "${escYaml(p.link)}"
 difficulty: ${p.difficulty}
 tags: ${tagLine}
-mistake_type: wrong-approach
+mistake_type: pending
 mastery: 0
 next_review: ${todayISO(1)}
 review_count: 0
