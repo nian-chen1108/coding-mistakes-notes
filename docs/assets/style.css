@@ -285,7 +285,18 @@ a:hover { text-decoration: underline; }
 
 /* 删除入口：平时与正文同色，悬停才变红，避免误触 */
 .del { color: var(--text-3); }
-.del:hover { color: var(--hard); text-decoration: none; }
+.del:hover { color: var(--hard); }
+
+/* 删除是 button 而非链接，需要清掉浏览器默认样式 */
+button.del {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--text-3);
+  cursor: pointer;
+}
+button.del:hover { color: var(--hard); }
 
 .empty {
   text-align: center;

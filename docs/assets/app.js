@@ -152,6 +152,96 @@
     });
   }
 
+  /* ── 删除 ───────────────────────────── */
+
+  /* Token 只放 sessionStorage：关掉标签页即失效。
+     绝不放 localStorage 或写死在代码里——Pages 是公开的，
+     任何人都能拿到前端的 token，那等于把删除权交给全网。 */
+  var TOKEN_KEY = 'cmn_pat';
+
+  function apiBase() {
+    var base = repoBase();
+    var m = base && base.match(/github\.com\/([^\/]+)\/([^\/]+)/);
+    return m ? 'https://api.github.com/repos/' + m[1] + '/' + m[2] : '';
+  }
+
+  function askToken() {
+    var t = window.prompt(
+      '删除需要 GitHub Token（权限：Contents 读写）。\n' +
+      '它只保存在当前标签页，关掉即清除，不会上传到任何地方。\n\n' +
+      '不想在这里输入？取消后可以去 GitHub 网页删除。'
+    );
+    return t ? t.trim() : '';
+  }
+
+  function dropRecord(path) {
+    state.all = state.all.filter(function (r) { return r.path !== path; });
+    renderStats();
+    renderPlatforms();
+    renderTags();
+    renderList();
+  }
+
+  function deleteProblem(rec) {
+    var api = apiBase();
+    if (!api) {
+      window.alert('本地预览模式下不支持删除，请在线上页面操作。');
+      return;
+    }
+
+    var token = sessionStorage.getItem(TOKEN_KEY) || '';
+    if (!token) {
+      token = askToken();
+      if (!token) return;
+      sessionStorage.setItem(TOKEN_KEY, token);
+    }
+
+    if (!window.confirm('确定删除「' + rec.problem_id + ' ' + rec.title + '」？\n\n' +
+      '删除后索引约 1 分钟内更新；文件历史在 GitHub 上仍可找回。')) return;
+
+    var path = rec.path.split('/').map(encodeURIComponent).join('/');
+    var url = api + '/contents/' + path;
+    var headers = {
+      'Authorization': 'Bearer ' + token,
+      'Accept': 'application/vnd.github+json'
+    };
+
+    fetch(url + '?ref=main', { headers: headers })
+      .then(function (r) {
+        return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; });
+      })
+      .then(function (res) {
+        if (!res.ok) {
+          throw new Error(res.status === 401 ? 'Token 无效或已过期（401）'
+            : res.status === 403 ? 'Token 权限不足（403）'
+            : (res.data && res.data.message) || ('HTTP ' + res.status));
+        }
+        return fetch(url, {
+          method: 'DELETE',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+          body: JSON.stringify({
+            message: 'docs(problems): 删除 ' + rec.problem_id + ' ' + rec.title,
+            sha: res.data.sha,
+            branch: 'main'
+          })
+        });
+      })
+      .then(function (r) {
+        if (!r.ok) {
+          return r.json().then(function (d) {
+            throw new Error((d && d.message) || ('HTTP ' + r.status));
+          });
+        }
+        dropRecord(rec.path);
+        window.alert('已删除。索引会在 1 分钟内自动更新，刷新页面即可看到。');
+      })
+      .catch(function (err) {
+        var msg = String(err && err.message ? err.message : err);
+        if (msg.indexOf('401') !== -1) sessionStorage.removeItem(TOKEN_KEY);
+        window.alert('删除失败：' + msg);
+      });
+  }
+
   /* ── 渲染：卡片列表 ─────────────────── */
 
   function matched() {
@@ -228,11 +318,10 @@
       // 删除：静态站没有后端，只能跳转到 GitHub 的删除确认页。
       // 不在页面里存 token —— 那等于把删除权限公开给所有访客。
       meta.appendChild(make('span', 'sep', '·'));
-      var del = make('a', 'del', '删除');
-      del.href = base + '/delete/main/' + r.path;
-      del.target = '_blank';
-      del.rel = 'noopener noreferrer';
-      del.title = '跳转到 GitHub，确认后才会真正删除';
+      var del = make('button', 'del', '删除');
+      del.type = 'button';
+      del.title = '直接删除（首次需输入 Token，仅存本标签页）';
+      del.onclick = function () { deleteProblem(r); };
       meta.appendChild(del);
     }
 
