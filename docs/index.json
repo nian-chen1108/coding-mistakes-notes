@@ -1,7 +1,23 @@
 {
-  "generated_at": "2026-11-27 21:29",
-  "count": 1,
+  "generated_at": "2026-11-27 21:30",
+  "count": 2,
   "records": [
+    {
+      "platform": "lanqiao",
+      "platform_cn": "蓝桥",
+      "problem_id": "17163",
+      "title": "组合数",
+      "link": "https://www.lanqiao.cn/problems/17163/learning/",
+      "difficulty": "hard",
+      "difficulty_cn": "困难",
+      "tags": [],
+      "mistake_type": "wrong-approach",
+      "mastery": 0,
+      "next_review": "2026-11-28",
+      "review_count": 0,
+      "path": "problems/lanqiao/lanqiao-17163.md",
+      "has_note": true
+    },
     {
       "platform": "lanqiao",
       "platform_cn": "蓝桥",
