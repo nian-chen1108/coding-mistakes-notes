@@ -640,6 +640,14 @@ review_count: 0
 
   // ── 注入入口 ─────────────────────────────────────────────────
   function mount() {
+    try {
+      mountInner();
+    } catch (err) {
+      console.warn('[错题收录] 注入失败，已跳过，不影响页面：', err);
+    }
+  }
+
+  function mountInner() {
     if (document.querySelector('.cmn-btn')) return;
 
     const style = document.createElement('style');
@@ -656,6 +664,12 @@ review_count: 0
 
     // Alt+S 触发；若光标在输入框里则不拦截，避免影响正常打字
     window.addEventListener('keydown', (e) => {
+      // ESC 兜底：任何时候都能关掉可能的残留浮层
+      if (e.key === 'Escape') {
+        const m = document.querySelector('.cmn-mask');
+        if (m) m.remove();
+        return;
+      }
       if (!e.altKey || e.key.toLowerCase() !== 's') return;
       const tag = (e.target && e.target.tagName) || '';
       if (/^(INPUT|TEXTAREA)$/.test(tag) || (e.target && e.target.isContentEditable)) return;
@@ -663,10 +677,9 @@ review_count: 0
       capture();
     });
 
-    // 首次使用自动弹一次设置
-    if (!cfgReady(readCfg())) {
-      setTimeout(() => openSettings(readCfg()), 800);
-    }
+    // 不在页面加载时自动弹任何浮层：
+    // 曾因此导致配置读不到时，全屏遮罩盖住页面，表现为「白屏且点不动」。
+    // 需要配置时由用户点击按钮触发，绝不主动遮挡宿主页面。
   }
 
   if (document.readyState === 'loading') {
