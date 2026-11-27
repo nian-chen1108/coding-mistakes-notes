@@ -481,13 +481,19 @@ review_count: 0
       const t = (el.textContent || '').trim();
       if (t.length <= 4 && DIFF_MAP[t]) diffHits.push(t);
     });
-    const tagEls = document.querySelectorAll(
-      'a[href*="/tag"], [class*="tag"] a, [class*="tag-item"], [class*="topic-item"]'
-    );
+    // 与 pickTags 保持同一口径：只数「标签」锚点容器内的候选，不再统计全页 /tag 链接
+    let tagCount = 0;
+    const anchors = document.querySelectorAll('span, div, dt, th, label, p');
+    for (const el of anchors) {
+      if ((el.textContent || '').trim() !== '标签') continue;
+      const box = el.parentElement;
+      if (box) tagCount = box.querySelectorAll('*').length;
+      break;
+    }
     return {
       titleRaw: document.title || '(空)',
       diffHits: [...new Set(diffHits)].slice(0, 5),
-      tagCount: tagEls.length,
+      tagCount,
       badgeDiff: pickDifficultyFromBadge(),
     };
   }
