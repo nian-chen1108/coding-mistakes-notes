@@ -91,54 +91,101 @@
    * 再放宽到"包含难度词且总长不超过 10"——用长度限制把题面里的"简单"挡在外面。
    */
   const DIFF_RE = /^(简单|容易|入门|初级|中等|普通|中级|困难|较难|高级|挑战)(?:\s*LV\s*\d+)?$/i;
+  const DIFF_ANY = /(简单|容易|入门|初级|中等|普通|中级|困难|较难|高级|挑战)/;
 
+  /** 取整页纯文本；innerText 不可用时退回 textContent */
+  function pageText() {
+    const b = document.body;
+    return (b && (b.innerText || b.textContent)) || '';
+  }
+
+  /**
+   * 标题：去掉平台后缀，再去掉开头那个标记状态的前导数字。
+   * 蓝桥的 document.title 形如「0分块 - 蓝桥云课」，那个 0 不是标题的一部分。
+   * 只去掉「单个数字 + 紧跟非数字」的情况，"2023年xxx" 这种不会被误伤。
+   */
+  function pickTitle() {
+    const raw = (document.title || '').trim();
+    let t = raw.split(/\s*[-_|｜]\s*/)[0].trim();
+    const stripped = t.replace(/^\d(?=[^\d\s])/, '');
+    // 削掉数字后若以「的/个/只」这类量词开头，说明原本数字就是标题的一部分（如「5的倍数」），保留原样
+    if (stripped !== t && !/^[的个只条张位次]/.test(stripped)) t = stripped;
+    return t || '未命名题目';
+  }
+
+  /**
+   * 难度：三级兜底。
+   * ① 叶子节点整串匹配（「中等」「中等 LV8」）
+   * ② 以「难度」二字为锚点，取其后紧邻的文本——页面上实际是「难度 [中等] LV8」，
+   *    难度词被方括号包着，中间还隔着空格，所以允许中间出现非中文字符
+   * ③ 最后手段：短元素里包含难度词
+   */
   function pickDifficulty() {
-    const cands = [];
+    const leaves = [];
     document.querySelectorAll('span, div, em, i, b, strong, p').forEach((el) => {
-      if (el.children.length > 0) return;      // 只看叶子节点，避免把整块容器算进来
+      if (el.children.length > 0) return;
       const t = (el.textContent || '').trim();
-      if (t && t.length <= 12) cands.push(t);
+      if (t && t.length <= 12) leaves.push(t);
     });
-    for (const t of cands) {
-      const m = t.match(DIFF_RE);              // 整串锚定：「中等」或「中等 LV8」才算
+
+    for (const t of leaves) {
+      const m = t.match(DIFF_RE);
       if (m) return DIFF_MAP[m[1]];
+    }
+
+    const near = pageText().match(
+      /难度[^\u4e00-\u9fa5]{0,5}(简单|容易|入门|初级|中等|普通|中级|困难|较难|高级|挑战)/
+    );
+    if (near) return DIFF_MAP[near[1]];
+
+    for (const t of leaves) {
+      if (t.length <= 6 && DIFF_ANY.test(t)) return DIFF_MAP[t.match(DIFF_ANY)[1]];
     }
     return 'unknown';
   }
 
   /**
-   * 标签：两种来源。
-   * ① 指向 /tag 的链接（部分平台）
-   * ② 纯文本标签栏，形如「标签 分块, 数据结构」（蓝桥就是这种，没有链接）
+   * 标签：只用「标签」二字当锚点，只在它紧邻的容器里取。
+   * 页面别处还有「蓝桥杯 / 国赛 / 2026 / dfs」这类比赛与推荐标签，
+   * 按 class 或 /tag 链接全页扫会把它们一起抓进来（实测抓到 61 个候选）。
    */
   function pickTags() {
-    const out = new Set();
+    let out = [];
 
-    document
-      .querySelectorAll('a[href*="/tag"], [class*="tag"] a, [class*="tag-item"], [class*="topic-item"]')
-      .forEach((el) => {
-        const t = (el.textContent || '').trim();
-        if (t && t.length <= 20 && !/[，。、；：]/.test(t)) out.add(t);
-      });
+    // ① 找文本恰好是「标签」的元素，收集同一容器内的叶子文本
+    const anchors = document.querySelectorAll('span, div, dt, th, label, p');
+    for (let i = 0; i < anchors.length && !out.length; i++) {
+      if ((anchors[i].textContent || '').trim() !== '标签') continue;
+      const box = anchors[i].parentElement;
+      if (!box) continue;
+      const leaves = box.querySelectorAll('*');
+      for (let j = 0; j < leaves.length; j++) {
+        if (leaves[j].children.length > 0) continue;
+        const t = (leaves[j].textContent || '').trim();
+        if (!t || t === '标签' || t.length > 12) continue;
+        if (/^(难度|通过率|总通过|总提交|提交)/.test(t)) continue;
+        out.push(t);
+      }
+    }
 
-    document.querySelectorAll('span, div, p, li, dt, dd').forEach((el) => {
-      if (out.size >= 6) return;
-      const raw = (el.textContent || '').trim();
-      if (raw.length > 60) return;
-      if (!/^标签[\s:：]/.test(raw)) return;          // 必须形如「标签 xxx」
+    // ② 兜底：从整页文本截「标签」后面那一行，按分隔符切开
+    if (!out.length) {
+      const m = pageText().match(/标签[^\u4e00-\u9fa5]{0,5}([^\n]{1,60})/);
+      if (m) {
+        out = m[1].split(/[、,，\s/|]+/)
+          .map((x) => x.trim())
+          .filter((x) => x && x.length <= 12);
+      }
+    }
 
-      const parts = raw
-        .replace(/^标签[\s:：]+/, '')
-        .split(/[、,，\s/|]+/)
-        .map((x) => x.trim())
-        .filter((x) => x && x.length <= 12);
+    // 粘连保护：只剩一个且偏长，说明标签之间没有分隔符，宁可留空也不要脏数据
+    if (out.length === 1 && out[0].length >= 5) return [];
 
-      // 只有一个结果且偏长，说明标签之间没有分隔符被粘在一起了，宁可丢弃也不写脏数据
-      if (parts.length === 1 && parts[0].length >= 5) return;
-      parts.forEach((x) => out.add(x));
-    });
-
-    return [...out].slice(0, 8).map(toTag).filter(Boolean);
+    const seen = new Set();
+    return out
+      .map(toTag)
+      .filter((t) => t && !seen.has(t) && (seen.add(t), true))
+      .slice(0, 8);
   }
 
   /** 标签归一化：去空白、去标点，中文原样保留（蓝桥的标签体系是中文） */
@@ -156,9 +203,7 @@
     const rawId = m ? m[1] : '';
     const problemId = rawId ? rawId.padStart(4, '0') : '';
 
-    // 标题清洗：去掉 "xxx - 蓝桥云课" 这类后缀
-    let title = (document.title || '').trim();
-    title = title.split(/\s*[-_|｜]\s*/)[0].trim() || '未命名题目';
+    const title = pickTitle();
 
     return {
       platform: 'lanqiao',
