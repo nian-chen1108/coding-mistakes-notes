@@ -287,11 +287,13 @@
 
     var meta = make('div', 'card-meta');
 
-    (r.tags || []).forEach(function (t) {
+    var tagList = r.tags || [];
+    tagList.forEach(function (t) {
       meta.appendChild(make('span', 'tag', t));
     });
 
-    meta.appendChild(make('span', 'sep', '·'));
+    // 没有标签时不要单独留一个分隔点
+    if (tagList.length) meta.appendChild(make('span', 'sep', '·'));
     meta.appendChild(make('span', 'dots', dots(r.mastery)));
 
     meta.appendChild(make('span', 'sep', '·'));
