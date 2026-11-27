@@ -283,6 +283,10 @@ a:hover { text-decoration: underline; }
 
 .sep { color: var(--text-3); opacity: 0.5; }
 
+/* 删除入口：平时与正文同色，悬停才变红，避免误触 */
+.del { color: var(--text-3); }
+.del:hover { color: var(--hard); text-decoration: none; }
+
 .empty {
   text-align: center;
   color: var(--text-2);

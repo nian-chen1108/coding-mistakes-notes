@@ -224,6 +224,16 @@
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       meta.appendChild(link);
+
+      // 删除：静态站没有后端，只能跳转到 GitHub 的删除确认页。
+      // 不在页面里存 token —— 那等于把删除权限公开给所有访客。
+      meta.appendChild(make('span', 'sep', '·'));
+      var del = make('a', 'del', '删除');
+      del.href = base + '/delete/main/' + r.path;
+      del.target = '_blank';
+      del.rel = 'noopener noreferrer';
+      del.title = '跳转到 GitHub，确认后才会真正删除';
+      meta.appendChild(del);
     }
 
     wrap.appendChild(meta);
