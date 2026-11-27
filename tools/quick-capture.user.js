@@ -116,14 +116,51 @@
     return t || '未命名题目';
   }
 
+  /** 读元素的 class，兼容 SVG（className 是对象而非字符串） */
+  function attrClass(el) {
+    if (!el) return '';
+    const c = el.className;
+    return typeof c === 'string' ? c : (el.getAttribute ? (el.getAttribute('class') || '') : '');
+  }
+
   /**
-   * 难度：三级兜底。
-   * ① 叶子节点整串匹配（「中等」「中等 LV8」）
-   * ② 以「难度」二字为锚点，取其后紧邻的文本——页面上实际是「难度 [中等] LV8」，
-   *    难度词被方括号包着，中间还隔着空格，所以允许中间出现非中文字符
-   * ③ 最后手段：短元素里包含难度词
+   * 蓝桥的难度徽章：div.difficult-level-tag.middle > span.level-text
+   * 等级写在 class 里（easy / middle / hard），可见文本只有一个单字（易 / 中 / 难）。
+   * 这是最可靠的来源，优先级高于任何文本匹配。
+   */
+  function pickDifficultyFromBadge() {
+    const badge = document.querySelector('[class*="difficult-level-tag"]');
+    if (!badge) return '';
+
+    const self = attrClass(badge);
+    const parent = badge.parentElement ? attrClass(badge.parentElement) : '';
+    const combo = ' ' + self + ' ' + parent + ' ';
+
+    if (/\bmiddle\b/i.test(combo) || /\bmedium\b/i.test(combo)) return 'medium';
+    if (/\beasy\b/i.test(combo) || /\blower\b/i.test(combo)) return 'easy';
+    if (/\bhard\b/i.test(combo) || /\bhigh\b/i.test(combo)) return 'hard';
+
+    // class 没带等级时，退回看单字文本
+    const single = { '易': 'easy', '中': 'medium', '难': 'hard' };
+    const inner = badge.querySelector('[class*="level-text"]') || badge;
+    const txt = (inner.textContent || '').trim();
+    if (txt.length === 1 && single[txt]) return single[txt];
+
+    return '';
+  }
+
+  /**
+   * 难度：四级兜底。
+   * ① 难度徽章的 class（最可靠，蓝桥把等级写在 class 里）
+   * ② 叶子节点整串匹配（「中等」「中等 LV8」）
+   * ③ 以「难度」二字为锚点，取其后紧邻的文本——页面上实际是「难度 [中等] LV8」，
+   *    难度词被方括号包着，中间还隔着空白，所以允许中间出现非中文字符
+   * ④ 最后手段：短元素里包含难度词
    */
   function pickDifficulty() {
+    const fromBadge = pickDifficultyFromBadge();
+    if (fromBadge) return fromBadge;
+
     const leaves = [];
     document.querySelectorAll('span, div, em, i, b, strong, p').forEach((el) => {
       if (el.children.length > 0) return;
@@ -451,6 +488,7 @@ review_count: 0
       titleRaw: document.title || '(空)',
       diffHits: [...new Set(diffHits)].slice(0, 5),
       tagCount: tagEls.length,
+      badgeDiff: pickDifficultyFromBadge(),
     };
   }
 
@@ -511,12 +549,14 @@ review_count: 0
       });
 
       mask.querySelector('#cmn-dh').textContent = p.difficulty === 'unknown'
-        ? '页面没有渲染难度（learning 页抓不到），按你的选择记录'
-        : '已从页面解析：' + p.difficulty;
+        ? '页面抓不到难度，按你的选择记录'
+        : (info.badgeDiff ? '已从难度徽章解析：' + p.difficulty : '已从页面文本解析：' + p.difficulty);
 
       mask.querySelector('#cmn-p').textContent = [
         `题号：${p.problemId || '未识别'}`,
-        `难度：${p.difficulty}${info.diffHits.length ? '（命中词：' + info.diffHits.join('、') + '）' : '（页面未渲染难度）'}`,
+        `难度：${p.difficulty}${info.badgeDiff
+          ? '（来自徽章 class：' + info.badgeDiff + '）'
+          : (info.diffHits.length ? '（命中词：' + info.diffHits.join('、') + '）' : '（页面未渲染难度）')}`,
         `标签：${p.tags.join('、') || '未抓到'}（页面上匹配到 ${info.tagCount} 个候选元素）`,
         `链接：${p.link}`,
         `标签页标题原文：${info.titleRaw}`,
