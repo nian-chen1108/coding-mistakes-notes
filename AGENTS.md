@@ -77,6 +77,8 @@ coding-mistakes-notes/
 ├── LICENSE-docs                   # 文档内容许可（CC BY-NC-SA 4.0）
 ├── AGENTS.md                      # 本文件：最高约束
 ├── CONTRIBUTING.md                # 贡献流程与验收标准
+├── CODE_OF_CONDUCT.md             # 行为准则（阶段 6）
+├── .gitattributes                 # 统一换行符为 LF，避免跨平台整文件 diff
 ├── docs/                          # 同时是 GitHub Pages 站点根目录（源设为 /docs）
 │   ├── copyright.md               # 版权细则与侵权处理流程
 │   ├── index.html                 # 错题检索页（阶段 5）

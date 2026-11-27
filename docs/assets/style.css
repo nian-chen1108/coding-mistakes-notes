@@ -73,14 +73,8 @@ a:hover { text-decoration: underline; }
   letter-spacing: 0.01em;
 }
 
-.hd-sub {
-  margin: 8px 0 0;
-  color: var(--text-2);
-  font-size: 14px;
-}
-
 .stats {
-  margin-top: 16px;
+  margin-top: 14px;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
