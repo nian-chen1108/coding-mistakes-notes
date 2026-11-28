@@ -335,6 +335,136 @@
     });
   }
 
+  /* ── 编辑正文 ───────────────────────── */
+
+  /* GitHub 返回的 content 是 base64，直接 atob 会让中文变乱码，
+     必须先还原成字节再按 UTF-8 解码 */
+  function b64ToUtf8(b64) {
+    var bin = atob(String(b64).replace(/\s/g, ''));
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  function utf8ToB64(text) {
+    var bytes = new TextEncoder().encode(text), bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function showEditor(rec, token, url, info) {
+    var original = b64ToUtf8(info.content);
+
+    var mask = document.createElement('div');
+    mask.className = 'editor-mask';
+    mask.innerHTML =
+      '<div class="editor">' +
+        '<div class="editor-bar">' +
+          '<span class="editor-title">' + rec.problem_id + ' · ' + rec.title + '</span>' +
+          '<span class="editor-sub">直接改 Markdown，保存后约 1 分钟生效 · Ctrl+S 快速保存</span>' +
+        '</div>' +
+        '<textarea class="editor-area" spellcheck="false"></textarea>' +
+        '<div class="editor-foot">' +
+          '<span class="editor-status"></span>' +
+          '<button type="button" class="editor-cancel">取消</button>' +
+          '<button type="button" class="editor-save primary">保存</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(mask);
+
+    var area = mask.querySelector('.editor-area');
+    var status = mask.querySelector('.editor-status');
+    var dirty = false;
+    area.value = original;
+
+    area.addEventListener('input', function () {
+      dirty = true;
+      status.textContent = '未保存';
+    });
+
+    function close() { mask.remove(); }
+
+    mask.querySelector('.editor-cancel').onclick = function () {
+      if (dirty && !window.confirm('有未保存的修改，确定关闭？')) return;
+      close();
+    };
+
+    mask.querySelector('.editor-save').onclick = function () {
+      var next = area.value;
+      if (next === original) { status.textContent = '没有改动'; return; }
+
+      status.textContent = '保存中…';
+      fetch(url, {
+        method: 'PUT',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          message: 'docs(problems): 更新 ' + rec.problem_id + ' ' + rec.title,
+          content: utf8ToB64(next),
+          sha: info.sha,
+          branch: 'main'
+        })
+      }).then(function (r) {
+        if (!r.ok) {
+          return r.json().catch(function () { return {}; }).then(function (d) {
+            throw new Error(r.status === 409
+              ? '文件已被其他地方修改，请关闭后重新打开'
+              : (d && d.message) || ('HTTP ' + r.status));
+          });
+        }
+        original = next;
+        dirty = false;
+        status.textContent = '已保存，索引约 1 分钟后更新';
+        setTimeout(close, 1000);
+      }).catch(function (e) {
+        status.textContent = '保存失败：' + (e && e.message ? e.message : e);
+      });
+    };
+
+    area.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        mask.querySelector('.editor-save').click();
+      }
+    });
+
+    area.focus();
+  }
+
+  function editProblem(rec) {
+    var api = apiBase();
+    if (!api) { window.alert('本地预览不支持编辑，请在线上页面操作。'); return; }
+
+    ensureUnlocked(false).then(function (token) {
+      if (!token) return;
+      var segs = rec.path.split('/').map(encodeURIComponent).join('/');
+      var url = api + '/contents/' + segs;
+
+      return fetch(url + '?ref=main', {
+        headers: {
+          Authorization: 'Bearer ' + token,
+          Accept: 'application/vnd.github+json'
+        }
+      }).then(function (r) {
+        if (!r.ok) {
+          return r.json().catch(function () { return {}; }).then(function (d) {
+            throw new Error(r.status === 401 ? 'Token 无效或已过期'
+              : r.status === 403 ? 'Token 权限不足'
+              : (d && d.message) || ('HTTP ' + r.status));
+          });
+        }
+        return r.json();
+      }).then(function (info) {
+        showEditor(rec, token, url, info);
+      });
+    }).catch(function (e) {
+      window.alert('打开失败：' + (e && e.message ? e.message : e));
+    });
+  }
+
   function deleteProblem(rec) {
     var api = apiBase();
     if (!api) { window.alert('本地预览不支持删除，请在线上页面操作。'); return; }
@@ -486,6 +616,13 @@
 
       // 删除：静态站没有后端，只能跳转到 GitHub 的删除确认页。
       // 不在页面里存 token —— 那等于把删除权限公开给所有访客。
+      meta.appendChild(make('span', 'sep', '·'));
+      var edit = make('button', 'act', '编辑');
+      edit.type = 'button';
+      edit.title = '在网页上直接改正文';
+      edit.onclick = function () { editProblem(r); };
+      meta.appendChild(edit);
+
       meta.appendChild(make('span', 'sep', '·'));
       var del = make('button', 'del', '删除');
       del.type = 'button';
