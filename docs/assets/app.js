@@ -352,6 +352,45 @@
     return btoa(bin);
   }
 
+  /* 逐行着色：只判断整行类型，不做行内解析，避免嵌套出错 */
+  function escapeHtml(str) {
+    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function highlightMarkdown(text) {
+    var lines = text.split('\n');
+    var out = [];
+    var fmCount = 0;      // 前两根 --- 之间是 front matter
+    var inFm = false;
+
+    for (var i = 0; i < lines.length; i++) {
+      var raw = lines[i];
+      var esc = escapeHtml(raw);
+      var cls = '';
+
+      if (/^---\s*$/.test(raw)) {
+        cls = 'ln-rule';
+        fmCount++;
+        inFm = fmCount % 2 === 1;
+      } else if (inFm) {
+        cls = 'ln-fm';
+      } else if (/^#{1,6}\s/.test(raw)) {
+        cls = 'ln-head';
+      } else if (/^>\s?/.test(raw)) {
+        cls = 'ln-quote';
+      } else if (/^\s*[-*]\s/.test(raw)) {
+        cls = 'ln-list';
+      } else if (/^\s*\|/.test(raw)) {
+        cls = 'ln-table';
+      } else if (/^\s*```/.test(raw)) {
+        cls = 'ln-fence';
+      }
+
+      out.push('<div class="ln ' + cls + '">' + (esc || '&nbsp;') + '</div>');
+    }
+    return out.join('');
+  }
+
   function showEditor(rec, token, url, info) {
     var original = b64ToUtf8(info.content);
 
@@ -361,9 +400,12 @@
       '<div class="editor">' +
         '<div class="editor-bar">' +
           '<span class="editor-title">' + rec.problem_id + ' · ' + rec.title + '</span>' +
-          '<span class="editor-sub">直接改 Markdown，保存后约 1 分钟生效 · Ctrl+S 快速保存</span>' +
+          '<span class="editor-sub">保存后约 1 分钟生效 · Ctrl+S 保存</span>' +
         '</div>' +
-        '<textarea class="editor-area" spellcheck="false"></textarea>' +
+        '<div class="editor-body">' +
+          '<pre class="editor-hl" aria-hidden="true"></pre>' +
+          '<textarea class="editor-area" spellcheck="false" wrap="soft"></textarea>' +
+        '</div>' +
         '<div class="editor-foot">' +
           '<span class="editor-status"></span>' +
           '<button type="button" class="editor-cancel">取消</button>' +
@@ -373,14 +415,38 @@
     document.body.appendChild(mask);
 
     var area = mask.querySelector('.editor-area');
+    var hl = mask.querySelector('.editor-hl');
     var status = mask.querySelector('.editor-status');
     var dirty = false;
+
+    /* 高亮层与输入框必须严格同宽，否则软换行位置不一致会错位 */
+    function fit() {
+      if (!document.body.contains(area)) return;
+      hl.style.width = area.clientWidth + 'px';
+    }
+
+    function paint() {
+      hl.innerHTML = highlightMarkdown(area.value);
+      hl.scrollTop = area.scrollTop;
+      hl.scrollLeft = area.scrollLeft;
+      fit();
+    }
+
     area.value = original;
+    paint();
 
     area.addEventListener('input', function () {
       dirty = true;
       status.textContent = '未保存';
+      paint();
     });
+
+    area.addEventListener('scroll', function () {
+      hl.scrollTop = area.scrollTop;
+      hl.scrollLeft = area.scrollLeft;
+    });
+
+    window.addEventListener('resize', fit);
 
     function close() { mask.remove(); }
 
@@ -432,6 +498,7 @@
     });
 
     area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
   }
 
   function editProblem(rec) {
