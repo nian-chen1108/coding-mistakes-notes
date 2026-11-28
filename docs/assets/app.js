@@ -352,111 +352,164 @@
     return btoa(bin);
   }
 
-  /* 逐行着色：只判断整行类型，不做行内解析，避免嵌套出错 */
-  function escapeHtml(str) {
-    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  /* ── 表单式编辑 ─────────────────────── */
+
+  function fmGet(fm, key) {
+    var m = fm.match(new RegExp('^' + key + ':\\s*(.*)$', 'm'));
+    return m ? m[1].trim() : '';
   }
 
-  function highlightMarkdown(text) {
-    var lines = text.split('\n');
-    var out = [];
-    var fmCount = 0;      // 前两根 --- 之间是 front matter
-    var inFm = false;
+  function fmSet(fm, key, value) {
+    var re = new RegExp('^(' + key + ':\\s*).*$', 'm');
+    return re.test(fm) ? fm.replace(re, '$1' + value) : (fm + '\n' + key + ': ' + value);
+  }
 
-    for (var i = 0; i < lines.length; i++) {
-      var raw = lines[i];
-      var esc = escapeHtml(raw);
-      var cls = '';
+  /* 把文档拆成：front matter / 开头（标题与一句话）/ 各 ## 小节。
+     只改小节内容与几个字段值，其余字节原样保留，避免整篇格式漂移。 */
+  function parseDoc(text) {
+    /* 统一成 LF：仓库的 .gitattributes 要求 LF，但 GitHub API 提交
+       不会走本地 git 的换行符规范化，所以必须在这里统一 */
+    text = String(text).replace(/\r\n?/g, '\n');
 
-      if (/^---\s*$/.test(raw)) {
-        cls = 'ln-rule';
-        fmCount++;
-        inFm = fmCount % 2 === 1;
-      } else if (inFm) {
-        cls = 'ln-fm';
-      } else if (/^#{1,6}\s/.test(raw)) {
-        cls = 'ln-head';
-      } else if (/^>\s?/.test(raw)) {
-        cls = 'ln-quote';
-      } else if (/^\s*[-*]\s/.test(raw)) {
-        cls = 'ln-list';
-      } else if (/^\s*\|/.test(raw)) {
-        cls = 'ln-table';
-      } else if (/^\s*```/.test(raw)) {
-        cls = 'ln-fence';
-      }
+    var m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+    var fm = m ? m[1] : '';
+    var rest = m ? text.slice(m[0].length) : text;
 
-      out.push('<div class="ln ' + cls + '">' + (esc || '&nbsp;') + '</div>');
+    var idx = rest.search(/^## /m);
+    var head = idx >= 0 ? rest.slice(0, idx) : rest;
+    var bodyPart = idx >= 0 ? rest.slice(idx) : '';
+
+    var sections = [];
+    if (bodyPart) {
+      bodyPart.split(/\n(?=## )/).forEach(function (chunk) {
+        var mm = chunk.match(/^## (.+?)\r?\n([\s\S]*)$/);
+        if (!mm) return;
+        sections.push({
+          name: mm[1].trim(),
+          content: mm[2].replace(/^\n/, '').replace(/\n+$/, '')
+        });
+      });
     }
-    return out.join('');
+    return { fm: fm, head: head, sections: sections };
   }
+
+  function buildDoc(doc) {
+    var out = '---\n' + doc.fm + '\n---\n' + doc.head;
+    doc.sections.forEach(function (sec) {
+      out += '## ' + sec.name + '\n\n' + sec.content + '\n\n';
+    });
+    return out.replace(/\n+$/, '\n');
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  var TYPE_OPTS = [
+    ['wrong-approach', '思路错'],
+    ['misread', '看错题'],
+    ['edge-case', '边界漏'],
+    ['complexity', '复杂度超限'],
+    ['implementation-bug', '实现 bug'],
+    ['knowledge-gap', '知识点空白'],
+    ['template-mistake', '模板记错'],
+    ['strategy', '策略失误'],
+    ['pending', '待归类'],
+    ['other', '其他']
+  ];
+  var MASTERY_OPTS = [['0', '0 完全不会'], ['1', '1 看题解能做'], ['2', '2 独立但慢'], ['3', '3 能讲清']];
 
   function showEditor(rec, token, url, info) {
     var original = b64ToUtf8(info.content);
+    var doc = parseDoc(original);
+
+    var typeVal = fmGet(doc.fm, 'mistake_type').replace(/^["']|["']$/g, '') || 'pending';
+    var masteryVal = fmGet(doc.fm, 'mastery').replace(/^["']|["']$/g, '') || '0';
+    var tagsVal = fmGet(doc.fm, 'tags').replace(/^\[|\]$/g, '').split(',')
+      .map(function (t) { return t.trim(); }).filter(Boolean);
 
     var mask = document.createElement('div');
-    mask.className = 'editor-mask';
+    mask.className = 'modal-mask';
     mask.innerHTML =
-      '<div class="editor">' +
-        '<div class="editor-bar">' +
-          '<span class="editor-title">' + rec.problem_id + ' · ' + rec.title + '</span>' +
-          '<span class="editor-sub">保存后约 1 分钟生效 · Ctrl+S 保存</span>' +
+      '<div class="form-modal">' +
+        '<div class="form-head">' +
+          '<h3>' + escapeHtml(rec.problem_id) + ' · ' + escapeHtml(rec.title) + '</h3>' +
+          '<span>填完保存，约 1 分钟生效</span>' +
         '</div>' +
-        '<div class="editor-body">' +
-          '<pre class="editor-hl" aria-hidden="true"></pre>' +
-          '<textarea class="editor-area" spellcheck="false" wrap="soft"></textarea>' +
+        '<div class="form-body">' +
+          '<div class="field-row">' +
+            '<div class="field"><label>错因类型</label><select id="f-type"></select></div>' +
+            '<div class="field"><label>掌握度</label><select id="f-mastery"></select></div>' +
+          '</div>' +
+          '<div class="field"><label>标签（逗号分隔，可留空）</label>' +
+            '<input id="f-tags" type="text" placeholder="分块, 数据结构"></div>' +
+          '<div id="f-sections"></div>' +
         '</div>' +
-        '<div class="editor-foot">' +
+        '<div class="form-foot">' +
           '<span class="editor-status"></span>' +
-          '<button type="button" class="editor-cancel">取消</button>' +
-          '<button type="button" class="editor-save primary">保存</button>' +
+          '<button type="button" id="f-cancel">取消</button>' +
+          '<button type="button" id="f-save" class="primary">保存</button>' +
         '</div>' +
       '</div>';
     document.body.appendChild(mask);
 
-    var area = mask.querySelector('.editor-area');
-    var hl = mask.querySelector('.editor-hl');
+    var typeSel = mask.querySelector('#f-type');
+    TYPE_OPTS.forEach(function (opt) {
+      var o = document.createElement('option');
+      o.value = opt[0]; o.textContent = opt[1];
+      if (opt[0] === typeVal) o.selected = true;
+      typeSel.appendChild(o);
+    });
+
+    var masSel = mask.querySelector('#f-mastery');
+    MASTERY_OPTS.forEach(function (opt) {
+      var o = document.createElement('option');
+      o.value = opt[0]; o.textContent = opt[1];
+      if (opt[0] === masteryVal) o.selected = true;
+      masSel.appendChild(o);
+    });
+
+    mask.querySelector('#f-tags').value = tagsVal.join(', ');
+
+    var box = mask.querySelector('#f-sections');
+    var areas = [];
+    doc.sections.forEach(function (sec, i) {
+      var wrap = document.createElement('div');
+      wrap.className = 'field';
+      var label = document.createElement('label');
+      label.textContent = sec.name;
+      var ta = document.createElement('textarea');
+      ta.rows = Math.min(14, Math.max(3, sec.content.split('\n').length + 1));
+      ta.value = sec.content;
+      wrap.appendChild(label);
+      wrap.appendChild(ta);
+      box.appendChild(wrap);
+      areas.push(ta);
+    });
+
     var status = mask.querySelector('.editor-status');
     var dirty = false;
-
-    /* 高亮层与输入框必须严格同宽，否则软换行位置不一致会错位 */
-    function fit() {
-      if (!document.body.contains(area)) return;
-      hl.style.width = area.clientWidth + 'px';
-    }
-
-    function paint() {
-      hl.innerHTML = highlightMarkdown(area.value);
-      hl.scrollTop = area.scrollTop;
-      hl.scrollLeft = area.scrollLeft;
-      fit();
-    }
-
-    area.value = original;
-    paint();
-
-    area.addEventListener('input', function () {
-      dirty = true;
-      status.textContent = '未保存';
-      paint();
-    });
-
-    area.addEventListener('scroll', function () {
-      hl.scrollTop = area.scrollTop;
-      hl.scrollLeft = area.scrollLeft;
-    });
-
-    window.addEventListener('resize', fit);
+    mask.addEventListener('input', function () { dirty = true; status.textContent = '未保存'; });
 
     function close() { mask.remove(); }
-
-    mask.querySelector('.editor-cancel').onclick = function () {
+    mask.querySelector('#f-cancel').onclick = function () {
       if (dirty && !window.confirm('有未保存的修改，确定关闭？')) return;
       close();
     };
 
-    mask.querySelector('.editor-save').onclick = function () {
-      var next = area.value;
+    mask.querySelector('#f-save').onclick = function () {
+      doc.sections.forEach(function (sec, i) {
+        sec.content = areas[i].value.replace(/\n+$/, '');
+      });
+
+      doc.fm = fmSet(doc.fm, 'mistake_type', typeSel.value);
+      doc.fm = fmSet(doc.fm, 'mastery', masSel.value);
+
+      var tags = mask.querySelector('#f-tags').value.split(',')
+        .map(function (t) { return t.trim(); }).filter(Boolean);
+      doc.fm = fmSet(doc.fm, 'tags', tags.length ? '[' + tags.join(', ') + ']' : '[]');
+
+      var next = buildDoc(doc);
       if (next === original) { status.textContent = '没有改动'; return; }
 
       status.textContent = '保存中…';
@@ -490,15 +543,12 @@
       });
     };
 
-    area.addEventListener('keydown', function (e) {
+    mask.addEventListener('keydown', function (e) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        mask.querySelector('.editor-save').click();
+        mask.querySelector('#f-save').click();
       }
     });
-
-    area.focus();
-    area.setSelectionRange(area.value.length, area.value.length);
   }
 
   function editProblem(rec) {
