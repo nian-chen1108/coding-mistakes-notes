@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         错题一键收录 · coding-mistakes-notes
 // @namespace    coding-mistakes-notes
-// @version      0.1.0
-// @description  在蓝桥云课题目页按 Alt+S，把当前题收录成 Markdown 模板并提交到你的 GitHub 错题仓库
+// @version      0.2.0
+// @description  在蓝桥云课任意页面（含课程内题目）按 Alt+S，把当前题收录成 Markdown 模板并提交到你的 GitHub 错题仓库
 // @author       coding-mistakes-notes
-// @match        https://www.lanqiao.cn/problems/*
-// @match        https://lanqiao.cn/problems/*
+// @match        https://www.lanqiao.cn/*
+// @match        https://lanqiao.cn/*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
@@ -237,11 +237,51 @@
       .toLowerCase();
   }
 
+  /**
+   * 课程里的题目页是「壳」：网址形如 /courses/<课号>/learning/... ，
+   * 题面被塞在 iframe 或异步组件里，网址本身没有题号。
+   * 这两个函数负责把题号捞出来，捞不到再报错。
+   */
+  function isLearningShell() {
+    const p = location.pathname;
+    return /\/learning\b/.test(p) || /\/courses?\/[^/]+\/(lesson|chapter|task)\b/.test(p);
+  }
+
+  /** 只看便宜的地方：iframe 的 src、页面内指向 /problems/<id> 的链接 */
+  function quickProblemId() {
+    const frames = document.querySelectorAll('iframe[src]');
+    for (const f of frames) {
+      const m = (f.getAttribute('src') || '').match(/\/problems\/(\d+)/);
+      if (m) return m[1];
+    }
+    const links = document.querySelectorAll('a[href*="/problems/"]');
+    for (const a of links) {
+      const m = (a.getAttribute('href') || '').match(/\/problems\/(\d+)/);
+      if (m) return m[1];
+    }
+    return '';
+  }
+
+  /** 挖题号：先走便宜路径，最后才扫整页 HTML（只在用户主动收录时跑） */
+  function findProblemIdFromPage() {
+    const quick = quickProblemId();
+    if (quick) return quick;
+    // 页面内嵌数据里常带 "problem_id": 19776 / problemId: 19776
+    const html = document.documentElement.innerHTML || '';
+    const m = html.match(/["']problem_?[Ii]d["']\s*:\s*["']?(\d+)/);
+    return m ? m[1] : '';
+  }
+
   function parseProblem() {
-    const link = location.origin + location.pathname;        // 去掉查询参数与锚点
-    const m = location.pathname.match(/\/problems\/(\d+)/);
-    const rawId = m ? m[1] : '';
+    // 壳页面里 location.pathname 没有题号，统一走 findProblemIdFromPage 兜底
+    const pm = location.pathname.match(/\/problems\/(\d+)/);
+    const rawId = pm ? pm[1] : findProblemIdFromPage();
     const problemId = rawId ? rawId.padStart(4, '0') : '';
+
+    // 链接用「规范题目地址」而不是课程壳地址，否则点回去看到的是课程页
+    const link = rawId
+      ? `${location.origin}/problems/${rawId}/learning/`
+      : location.origin + location.pathname;
 
     const title = pickTitle();
 
@@ -372,6 +412,7 @@ review_count: 0
       background:#26215C;color:#CECBF6;font:500 13px/1 -apple-system,"Segoe UI","PingFang SC",sans-serif;
       box-shadow:0 2px 8px rgba(0,0,0,.25)}
     .cmn-btn:hover{background:#3C3489}
+    .cmn-btn[hidden]{display:none!important}
     .cmn-btn[data-busy="1"]{opacity:.6;pointer-events:none}
     .cmn-toast{position:fixed;right:20px;bottom:148px;z-index:2147483647;max-width:340px;
       padding:11px 14px;border-radius:10px;background:#2C2C2A;color:#F1EFE8;border:1px solid rgba(255,255,255,.12);
@@ -592,7 +633,12 @@ review_count: 0
     try {
       const p = parseProblem();
       if (!p.problemId) {
-        throw new Error('没能从网址里识别题号，确认你打开的是题目页');
+        // learning 页是 iframe 壳：页面上能看到题，但网址里没有 /problems/<id>
+        throw new Error(
+          isLearningShell()
+            ? '这是课程里的 learning 壳页面，网址中没有题号。\n请用页面里「在新窗口打开」的链接进入题目页，再按 Alt+S。'
+            : '没能从网址里识别题号，确认你打开的是题目页（/problems/<数字>）'
+        );
       }
 
       const ready = cfgReady(cfg);
@@ -650,6 +696,15 @@ review_count: 0
   function mountInner() {
     if (document.querySelector('.cmn-btn')) return;
 
+    // 只在顶层框架注入：课程页把题目塞在 iframe 里，iframe 也会命中 @match，
+    // 不拦一下就会在同一个屏幕上出现两个「收录错题」按钮。
+    // 顶层照样能通过 iframe 的 src 拿到题号，功能不受影响。
+    try {
+      if (window.top !== window.self) return;
+    } catch (e) {
+      return;                                    // 跨域访问 top 抛错 = 一定是子框架
+    }
+
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.appendChild(style);
@@ -660,6 +715,7 @@ review_count: 0
     btn.textContent = '收录错题';
     btn.title = '快捷键 Alt+S';
     btn.onclick = capture;
+    btn.hidden = true;
     document.body.appendChild(btn);
 
     // Alt+S 触发；若光标在输入框里则不拦截，避免影响正常打字
@@ -671,15 +727,39 @@ review_count: 0
         return;
       }
       if (!e.altKey || e.key.toLowerCase() !== 's') return;
+      if (btn.hidden) return;                    // 非题目页不响应，避免误触
       const tag = (e.target && e.target.tagName) || '';
       if (/^(INPUT|TEXTAREA)$/.test(tag) || (e.target && e.target.isContentEditable)) return;
       e.preventDefault();
       capture();
     });
 
+    // 蓝桥是单页应用：从课程列表点进题目不会重新加载页面，脚本也不会重跑。
+    // 所以只在网址真的变化时做一次判断，决定按钮显不显示；不做任何网络请求。
+    let lastHref = '';
+    const sync = () => {
+      if (location.href === lastHref) return;
+      lastHref = location.href;
+      btn.hidden = !looksLikeProblemPage();
+    };
+    sync();
+    setInterval(sync, 1200);
+
     // 不在页面加载时自动弹任何浮层：
     // 曾因此导致配置读不到时，全屏遮罩盖住页面，表现为「白屏且点不动」。
     // 需要配置时由用户点击按钮触发，绝不主动遮挡宿主页面。
+  }
+
+  /** 当前页面像不像一道题：/problems/<id>、课程 learning 壳、或页面里嵌了题号 */
+  function looksLikeProblemPage() {
+    if (/\/problems\/\d+/.test(location.pathname)) return true;
+    if (!isLearningShell()) return false;
+    if (quickProblemId()) return true;
+    // 壳页面还没渲染完（题目在 iframe / 异步组件里）时，先看骨架元素。
+    // 宁可只在这类页面上露出按钮，也不要在题单列表里凭空多一个浮动按钮。
+    return Boolean(document.querySelector(
+      '[data-problem-id], [class*="problem-detail"], [class*="question-detail"], [class*="exercise"]'
+    ));
   }
 
   if (document.readyState === 'loading') {
