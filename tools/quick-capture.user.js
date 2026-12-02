@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         错题一键收录 · coding-mistakes-notes
 // @namespace    coding-mistakes-notes
-// @version      0.2.3
+// @version      0.3.0
 // @description  在蓝桥云课任意页面（含课程内题目）按 Alt+S，把当前题收录成 Markdown 模板并提交到你的 GitHub 错题仓库
 // @author       coding-mistakes-notes
 // @match        https://www.lanqiao.cn/*
@@ -306,7 +306,10 @@
     if (quick) return quick;
     // 页面内嵌数据里常带 "problem_id": 19776 / problemId: 19776
     const html = document.documentElement.innerHTML || '';
-    const m = html.match(/["']problem_?[Ii]d["']\s*:\s*["']?(\d+)/);
+    let m = html.match(/["']problem_?[Ii]d["']\s*:\s*["']?(\d+)/);
+    if (m) return m[1];
+    // 课程页另一种写法：题目卡片的 data-problem-id / data-id / 链接末尾的编号
+    m = html.match(/data-problem-?id=["']?(\d+)/i) || html.match(/data-question-?id=["']?(\d+)/i);
     return m ? m[1] : '';
   }
 
@@ -336,13 +339,15 @@
 
   /** 文件名：lanqiao-0001-two-sum.md；中文标题转不出 slug 时只保留题号 */
   function buildFileName(p) {
-    const idPart = p.problemId || 'unknown';
+    // 没有题号时不编一个 "unknown" 出来——文件名必须能反查出题号，
+    // 否则仓库里会堆一堆 lanqiao-unknown.md，等于制造垃圾。
+    if (!p.problemId) return '';
     const slug = p.title
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 40);
-    return ['lanqiao', idPart, slug].filter(Boolean).join('-') + '.md';
+    return ['lanqiao', p.problemId, slug].filter(Boolean).join('-') + '.md';
   }
 
   // ── Markdown 生成（结构与 templates/problem-template.md 保持一致）──
@@ -591,6 +596,7 @@ review_count: 0
       const mask = document.createElement('div');
       mask.className = 'cmn-mask';
       const info = probe();
+      const needId = !p.problemId;
       let picked = p.difficulty && p.difficulty !== 'unknown'
         ? p.difficulty
         : GM_getValue(LAST_DIFF_KEY, 'unknown');
@@ -598,11 +604,17 @@ review_count: 0
       mask.innerHTML = `
         <div class="cmn-panel">
           <h3>${canSubmit ? '确认收录信息' : '解析结果预览'}</h3>
-          <p>${canSubmit
-            ? '这些是从页面自动解析的，抓错就直接改。'
-            : '还没配置仓库，先给你看解析结果。哪项不对告诉我，我调规则。'}</p>
+          <p>${needId
+            ? '这个网址里没有题号（课程页的题号不写在地址里）。手填一次题号就能收录，下次同类页面我会记住你的填法。'
+            : (canSubmit
+              ? '这些是从页面自动解析的，抓错就直接改。'
+              : '还没配置仓库，先给你看解析结果。哪项不对告诉我，我调规则。')}</p>
+          <label>题号${needId ? '（必填）' : ''}</label>
+          <input id="cmn-id" type="text" inputmode="numeric" placeholder="如 19776"
+                 value="${p.problemId || ''}" data-empty="${needId ? '1' : '0'}">
           <label>标题</label><input id="cmn-t" type="text"${canSubmit ? '' : ' readonly'}>
-          <label>文件名</label><input id="cmn-f" type="text"${canSubmit ? '' : ' readonly'}>
+          <p class="cmn-hint" id="cmn-th"></p>
+          <label>文件名</label><input id="cmn-f" type="text" placeholder="填了题号会自动生成"${canSubmit ? '' : ' readonly'}>
           <label>难度</label>
           <div class="cmn-diffs" id="cmn-d"></div>
           <p class="cmn-hint" id="cmn-dh"></p>
@@ -614,11 +626,25 @@ review_count: 0
         </div>`;
       document.body.appendChild(mask);
 
+      const idIn = mask.querySelector('#cmn-id');
       const tIn = mask.querySelector('#cmn-t');
       const fIn = mask.querySelector('#cmn-f');
       const dBox = mask.querySelector('#cmn-d');
       tIn.value = p.title;
       fIn.value = fileName;
+      if (needId) { idIn.focus(); idIn.select(); }
+
+      // 手填题号后，文件名若还是自动生成的那个，就跟着一起更新
+      idIn.addEventListener('input', () => {
+        const v = idIn.value.trim().replace(/[^\d]/g, '');
+        idIn.dataset.empty = v ? '0' : '1';
+        if (!fIn.dataset.manual) {
+          fIn.value = buildFileName(Object.assign({}, p, {
+            problemId: v ? v.padStart(4, '0') : '',
+          }));
+        }
+      });
+      fIn.addEventListener('input', () => { fIn.dataset.manual = '1'; });
 
       DIFF_OPTS.forEach(([val, cn]) => {
         const b = document.createElement('button');
@@ -639,8 +665,15 @@ review_count: 0
         ? '页面抓不到难度，按你的选择记录'
         : (info.badgeDiff ? '已从难度徽章解析：' + p.difficulty : '已从页面文本解析：' + p.difficulty);
 
+      // 课程页的浏览器标签写的是课程名（如「17届蓝桥杯省赛无忧班…」），不是题目名。
+      // 不提醒的话，仓库里会一片课程名单题，检索直接废掉。
+      const looksLikeCourseName = /班|课程|三期|第.期|[（(].*[)）]\s*\d*\s*期?/.test(p.title) && p.title.length > 12;
+      mask.querySelector('#cmn-th').textContent = looksLikeCourseName
+        ? '注意：这里抓到的可能是课程名，不是题目名。建议改成题目的正式标题。'
+        : '';
+
       mask.querySelector('#cmn-p').textContent = [
-        `题号：${p.problemId || '未识别'}`,
+        `题号：${p.problemId || '网址里没有，需要手填'}`,
         `难度：${p.difficulty}${info.badgeDiff
           ? '（来自徽章 class：' + info.badgeDiff + '）'
           : (info.diffHits.length ? '（命中词：' + info.diffHits.join('、') + '）' : '（页面未渲染难度）')}`,
@@ -654,10 +687,25 @@ review_count: 0
       mask.onclick = (e) => { if (e.target === mask) done(null); };
       mask.querySelector('#cmn-yes').onclick = () => {
         if (!canSubmit) { done({ needConfig: true }); return; }
+        const pid = idIn.value.trim().replace(/[^\d]/g, '');
+        if (!pid) {
+          idIn.dataset.empty = '1';
+          toast('题号不能为空——写进文件名和 front matter 的就是它', 'err');
+          idIn.focus();
+          return;
+        }
+        const padded = pid.padStart(4, '0');
+        // 标题没改过、链接还是课程壳地址时，换成规范题目地址
+        let link = p.link;
+        if (!p.problemId && !/\/problems\/\d+/.test(p.link)) {
+          link = `${location.origin}/problems/${pid}/learning/`;
+        }
         GM_setValue(LAST_DIFF_KEY, picked);
         done({
+          problemId: padded,
+          link,
           title: tIn.value.trim() || p.title,
-          fileName: fIn.value.trim() || fileName,
+          fileName: fIn.value.trim() || buildFileName(Object.assign({}, p, { problemId: padded })),
           difficulty: picked,
         });
       };
@@ -672,22 +720,6 @@ review_count: 0
 
     try {
       const p = parseProblem();
-      if (!p.problemId) {
-        // 与其只说"没识别到"，不如把现场摊开：真实网址 + 页面里挖到了什么。
-        // 这样下一次反馈能直接定位，不用再来回猜。
-        const fr = document.querySelectorAll('iframe[src]');
-        const frSrc = [];
-        for (const f of fr) frSrc.push(f.getAttribute('src') || '');
-        throw new Error([
-          '没识别到题号。',
-          '当前网址：' + location.href,
-          '路径：' + location.pathname,
-          '页面 iframe 数：' + fr.length + (frSrc.length ? '\n  ' + frSrc.slice(0, 3).join('\n  ') : ''),
-          '页面里 /problems/ 链接数：' + document.querySelectorAll('a[href*="/problems/"]').length,
-          '',
-          '如果这确实是题目页，把上面的网址发给我，我按真实路径改规则。',
-        ].join('\n'));
-      }
 
       const ready = cfgReady(cfg);
       let fileName = buildFileName(p);
@@ -697,11 +729,16 @@ review_count: 0
         p.difficulty = GM_getValue(LAST_DIFF_KEY, 'unknown');
       }
 
+      // 没有题号时必须弹框让人手填；直连模式也不能跳过，否则文件名会变成 unknown
+      const mustAsk = !p.problemId;
+
       // 未配置时也先给预览，不让"必须先填 Token"挡住解析验证
-      if (!ready || !cfg.direct) {
+      if (!ready || !cfg.direct || mustAsk) {
         const input = await confirmBox(p, fileName, ready);
         if (!input) return;                        // 用户关闭
         if (input.needConfig) { openSettings(cfg); return; }
+        if (input.problemId) p.problemId = input.problemId;
+        if (input.link) p.link = input.link;
         p.title = input.title;
         fileName = input.fileName;
         if (input.difficulty) p.difficulty = input.difficulty;
@@ -709,6 +746,10 @@ review_count: 0
       }
 
       if (!ready) return;
+      if (!p.problemId) {
+        toast('题号为空，已取消收录', 'err');
+        return;
+      }
 
       const path = `${cfg.dir}/${fileName}`;
 
@@ -805,7 +846,7 @@ review_count: 0
       const b = document.querySelector('.cmn-btn');
       const r = b ? b.getBoundingClientRect() : null;
       return {
-        脚本版本: '0.2.3',
+        脚本版本: '0.3.0',
         网址: location.href,
         在iframe里: inFrame,
         按钮存在: Boolean(b),
@@ -815,7 +856,7 @@ review_count: 0
       };
     };
     console.log(
-      '%c[错题收录] 已注入 v0.2.1',
+      '%c[错题收录] 已注入 v0.3.0',
       'color:#CECBF6;background:#26215C;padding:2px 6px;border-radius:4px',
       location.pathname,
       '| 控制台敲 __cmnDiag() 看详情'
