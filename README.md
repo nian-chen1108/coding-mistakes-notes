@@ -104,14 +104,8 @@ git push
 ## 错题索引
 
 <!-- INDEX:START -->
-> 共 **2** 篇 · 待复习 **2** 篇 · 待补错因 2 篇（截至 2026-11-28）
-
-| 题号 | 标题 | 平台 | 难度 | 标签 | 掌握 | 下次复习 |
-| --- | --- | --- | --- | --- | --- | --- |
-| [17163](https://www.lanqiao.cn/problems/17163/learning/) | 组合数 | 蓝桥 | 困难 | — | ○○○ | 2026-11-28 |
-| [19776](https://www.lanqiao.cn/problems/19776/learning/) | 分块 | 蓝桥 | 中等 | 分块、数据结构 | ○○○ | 2026-11-27 |
-
-> 掌握度：●=已掌握一步，○=还差一步。本表由 `scripts/generate_index.py` 自动生成，请勿手改；详细错因见各题目文件。
+> 索引由 `scripts/generate_index.py` 扫描 `problems/**/*.md` 自动生成。
+> 当前还没有任何错题记录。
 <!-- INDEX:END -->
 
 > 手动浏览入口：`problems/` 按平台分目录；`mistakes/<YYYY-MM>.md` 按月份聚合，适合做阶段复盘。

@@ -1,41 +1,5 @@
 {
-  "generated_at": "2026-11-28 07:20",
-  "count": 2,
-  "records": [
-    {
-      "platform": "lanqiao",
-      "platform_cn": "蓝桥",
-      "problem_id": "17163",
-      "title": "组合数",
-      "link": "https://www.lanqiao.cn/problems/17163/learning/",
-      "difficulty": "hard",
-      "difficulty_cn": "困难",
-      "tags": [],
-      "mistake_type": "pending",
-      "mastery": 0,
-      "next_review": "2026-11-28",
-      "review_count": 0,
-      "path": "problems/lanqiao/lanqiao-17163.md",
-      "has_note": true
-    },
-    {
-      "platform": "lanqiao",
-      "platform_cn": "蓝桥",
-      "problem_id": "19776",
-      "title": "分块",
-      "link": "https://www.lanqiao.cn/problems/19776/learning/",
-      "difficulty": "medium",
-      "difficulty_cn": "中等",
-      "tags": [
-        "分块",
-        "数据结构"
-      ],
-      "mistake_type": "pending",
-      "mastery": 0,
-      "next_review": "2026-11-27",
-      "review_count": 0,
-      "path": "problems/lanqiao/lanqiao-19776.md",
-      "has_note": false
-    }
-  ]
+  "generated_at": "2026-12-02 07:27",
+  "count": 0,
+  "records": []
 }
